@@ -289,28 +289,61 @@
 
       <!-- Train Selector Bar -->
       <section class="search-card tracking-picker">
+        <div class="route-row">
+          <div class="field-group station-field">
+            <label for="trOriginInput">สถานีต้นทาง</label>
+            <div class="combobox">
+              <input type="text" id="trOriginInput" placeholder="พิมพ์ชื่อสถานี เช่น กรุงเทพอภิวัฒน์">
+              <input type="hidden" id="trOriginId">
+              <div class="dropdown-list" id="trOriginDropdown"></div>
+            </div>
+            <div class="quick-chips" data-tr-target="origin">
+              <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+              <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+              <button type="button" class="chip" data-name="ชุมทางหาดใหญ่">หาดใหญ่</button>
+              <button type="button" class="chip" data-name="อุบลราชธานี">อุบลฯ</button>
+              <button type="button" class="chip" data-name="หนองคาย">หนองคาย</button>
+            </div>
+          </div>
+
+          <button type="button" id="trSwapBtn" class="swap-btn" title="สลับต้นทาง-ปลายทาง" aria-label="สลับต้นทาง-ปลายทาง">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4 4 4"/>
+              <path d="M17 8v12m0 0 4-4m-4 4-4-4"/>
+            </svg>
+          </button>
+
+          <div class="field-group station-field">
+            <label for="trDestInput">สถานีปลายทาง</label>
+            <div class="combobox">
+              <input type="text" id="trDestInput" placeholder="พิมพ์ชื่อสถานี เช่น เชียงใหม่">
+              <input type="hidden" id="trDestId">
+              <div class="dropdown-list" id="trDestDropdown"></div>
+            </div>
+            <div class="quick-chips" data-tr-target="dest">
+              <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+              <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+              <button type="button" class="chip" data-name="สุราษฎร์ธานี">สุราษฎร์ฯ</button>
+              <button type="button" class="chip" data-name="หนองคาย">หนองคาย</button>
+              <button type="button" class="chip" data-name="หัวหิน">หัวหิน</button>
+            </div>
+          </div>
+        </div>
+
         <div class="tracking-picker-grid">
           <div class="field-group">
-            <label for="trackRouteSelect">1. เลือกเส้นทาง</label>
-            <select id="trackRouteSelect">
-              <option value="1679:74:north_up">กรุงเทพอภิวัฒน์ → เชียงใหม่ (สายเหนือ ขาขึ้น)</option>
-              <option value="74:1679:north_down">เชียงใหม่ → กรุงเทพอภิวัฒน์ (สายเหนือ ขาล่อง)</option>
-              <option value="1679:142:ne_nk_up">กรุงเทพอภิวัฒน์ → หนองคาย (สายอีสาน)</option>
-              <option value="142:1679:ne_nk_down">หนองคาย → กรุงเทพอภิวัฒน์ (สายอีสาน)</option>
-              <option value="1679:155:ne_ub_up">กรุงเทพอภิวัฒน์ → อุบลราชธานี (สายอีสาน)</option>
-              <option value="155:1679:ne_ub_down">อุบลราชธานี → กรุงเทพอภิวัฒน์ (สายอีสาน)</option>
-              <option value="1679:341:south_down">กรุงเทพอภิวัฒน์ → หาดใหญ่ (สายใต้ ขาล่อง)</option>
-              <option value="341:1679:south_up">หาดใหญ่ → กรุงเทพอภิวัฒน์ (สายใต้ ขาขึ้น)</option>
-            </select>
+            <label for="trTrainNoInput">เลขขบวน (กรองเร็ว ไม่บังคับ)</label>
+            <input type="text" id="trTrainNoInput" placeholder="เช่น 9, 13, 31">
           </div>
           <div class="field-group">
-            <label for="trackTrainSelect">2. เลือกขบวนรถวันนี้ (จะซูมเข้าขบวนที่เลือกทันที)</label>
+            <label for="trackTrainSelect">เลือกขบวนรถวันนี้ (ซูมเข้าขบวนที่เลือกทันที)</label>
             <select id="trackTrainSelect">
               <option value="">-- กำลังโหลดขบวนรถวันนี้... --</option>
             </select>
           </div>
           <div class="field-group tracking-picker-btns">
-            <button type="button" id="resetOverviewBtn" class="btn-secondary">ดูภาพรวมสถานการณ์</button>
+            <button type="button" id="trLoadTrainsBtn" class="btn-primary">ค้นหาขบวน</button>
+            <button type="button" id="resetOverviewBtn" class="btn-secondary">ภาพรวมสถานการณ์</button>
           </div>
         </div>
         <div id="trackedTrainInfo" class="tracked-info hidden"></div>

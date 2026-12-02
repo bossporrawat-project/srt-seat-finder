@@ -609,6 +609,52 @@ async def api_v1_tracking_network(
         )
 
 
+def fetch_trips_fast_sync(origin_id: str, dest_id: str, date_dmy: str) -> List[Dict[str, Any]]:
+    client = SRTClient()
+    res = client.post_form(
+        "booking/booking/getTrip",
+        {
+            "tripType": "1",
+            "provinceStartId": origin_id,
+            "provinceEndId": dest_id,
+            "dateStart": date_dmy,
+            "dateEnd": "",
+        },
+    )
+    if res.get("errorCode") != "S_SUCCESS" or not res.get("data"):
+        return []
+    return [
+        {
+            "tripId": t.get("tripId"),
+            "trainNo": str(t.get("trainNo", "")),
+            "trainTypeNameTh": t.get("trainTypeNameTh", ""),
+            "trainTypeNameEn": t.get("trainTypeNameEn", ""),
+            "departureTime": t.get("departureTime", ""),
+            "arrivalTime": t.get("arrivalTime", ""),
+            "routeId": str(t.get("routeId", "")),
+        }
+        for t in res["data"]
+    ]
+
+
+@app.get("/api/v1/tracking/trains", tags=["Tracking"])
+async def api_v1_tracking_trains(
+    origin_id: str = Query(...),
+    dest_id: str = Query(...),
+    date: str = Query(..., description="YYYY-MM-DD"),
+    _: str = Depends(verify_saas_access),
+) -> Dict[str, Any]:
+    try:
+        dt = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
+    loop = asyncio.get_running_loop()
+    trains = await loop.run_in_executor(
+        _executor, fetch_trips_fast_sync, origin_id, dest_id, dt.strftime("%d/%m/%Y")
+    )
+    return {"date": dt.strftime("%d/%m/%Y"), "trains": trains}
+
+
 @app.get("/api/v1/stations", tags=["Stations"])
 async def api_v1_stations(
     q: Optional[str] = Query(default=None, description="ค้นหาชื่อสถานี (ไทย/อังกฤษ) หรือรหัส"),

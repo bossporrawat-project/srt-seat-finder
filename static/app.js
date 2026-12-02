@@ -137,6 +137,12 @@ function selectStationByName(target, name) {
   } else if (target === "tt-dest") {
     document.getElementById("ttDestInput").value = found.nameTh;
     document.getElementById("ttDestId").value = found.id;
+  } else if (target === "tr-origin") {
+    document.getElementById("trOriginInput").value = found.nameTh;
+    document.getElementById("trOriginId").value = found.id;
+  } else if (target === "tr-dest") {
+    document.getElementById("trDestInput").value = found.nameTh;
+    document.getElementById("trDestId").value = found.id;
   }
 }
 
@@ -151,6 +157,8 @@ async function loadStations() {
     selectStationByName("dest", "เชียงใหม่");
     selectStationByName("tt-origin", "สถานีกลางกรุงเทพอภิวัฒน์");
     selectStationByName("tt-dest", "เชียงใหม่");
+    selectStationByName("tr-origin", "สถานีกลางกรุงเทพอภิวัฒน์");
+    selectStationByName("tr-dest", "เชียงใหม่");
   } catch (err) {
     statusEl.textContent = "ไม่สามารถโหลดรายชื่อสถานีได้ กรุณารีเฟรชหน้าเว็บ";
   }
@@ -470,6 +478,8 @@ document.addEventListener("DOMContentLoaded", () => {
         selectStationByName(box.dataset.target, chip.dataset.name);
       } else if (box.dataset.ttTarget) {
         selectStationByName(`tt-${box.dataset.ttTarget}`, chip.dataset.name);
+      } else if (box.dataset.trTarget) {
+        selectStationByName(`tr-${box.dataset.trTarget}`, chip.dataset.name);
       }
     });
   });
@@ -780,86 +790,178 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// ---------------- Live Railway Map & Real-time Train Estimator ----------------
+// ---------------- Live Railway Map & Real-time Speed-Based Tracker ----------------
 let railwayMap = null;
 let alertLayerGroup = null;
 let selectedTrainLayer = null;
 let liveUpdateTimer = null;
 let currentRouteTrains = [];
 let selectedTrainObj = null;
-let currentRouteKey = "north_up";
+let activeTrackData = null;
 
-const ROUTE_WAYPOINTS = {
-  north_up: {
+// Dense station-by-station coordinates following Thailand's real railway curves
+const RAIL_LINES = {
+  north: {
     color: "#1d4ed8",
     stops: [
       { name: "กรุงเทพอภิวัฒน์", coords: [13.8037, 100.5403] },
+      { name: "ดอนเมือง", coords: [13.9144, 100.5983] },
+      { name: "รังสิต", coords: [13.9875, 100.6016] },
       { name: "อยุธยา", coords: [14.3574, 100.5836] },
+      { name: "ชุมทางบ้านภาชี", coords: [14.4488, 100.7351] },
       { name: "ลพบุรี", coords: [14.7988, 100.6137] },
-      { name: "นครสวรรค์", coords: [15.6897, 100.1355] },
+      { name: "บ้านหมี่", coords: [15.0439, 100.5408] },
+      { name: "จันเสน", coords: [15.1743, 100.4367] },
+      { name: "ตาคลี", coords: [15.2654, 100.3435] },
+      { name: "ปากน้ำโพ", coords: [15.7024, 100.1419] },
+      { name: "ชุมแสง", coords: [15.8878, 100.3059] },
+      { name: "บางมูลนาก", coords: [16.0289, 100.3788] },
+      { name: "ตะพานหิน", coords: [16.2155, 100.4222] },
+      { name: "พิจิตร", coords: [16.4419, 100.3489] },
       { name: "พิษณุโลก", coords: [16.8172, 100.2643] },
+      { name: "พรหมพิราม", coords: [17.0376, 100.2072] },
+      { name: "ตรอน", coords: [17.4682, 100.1194] },
       { name: "อุตรดิตถ์", coords: [17.6203, 100.0987] },
+      { name: "ศิลาอาสน์", coords: [17.6431, 100.1072] },
+      { name: "บ้านดารา", coords: [17.4754, 100.1008] },
       { name: "เด่นชัย", coords: [17.9818, 100.0566] },
+      { name: "บ้านปิน", coords: [18.1066, 99.8634] },
+      { name: "แม่เมาะ", coords: [18.2738, 99.6542] },
       { name: "ลำปาง", coords: [18.2818, 99.4716] },
+      { name: "ห้างฉัตร", coords: [18.3347, 99.3498] },
+      { name: "ขุนตาน", coords: [18.4945, 99.2664] },
+      { name: "ทาชมภู", coords: [18.5142, 99.1806] },
       { name: "ลำพูน", coords: [18.5774, 99.0191] },
       { name: "เชียงใหม่", coords: [18.7834, 99.0173] },
     ],
   },
-  ne_nk_up: {
+  ne_nk: {
     color: "#059669",
     stops: [
       { name: "กรุงเทพอภิวัฒน์", coords: [13.8037, 100.5403] },
+      { name: "ดอนเมือง", coords: [13.9144, 100.5983] },
+      { name: "อยุธยา", coords: [14.3574, 100.5836] },
+      { name: "ชุมทางบ้านภาชี", coords: [14.4488, 100.7351] },
       { name: "สระบุรี", coords: [14.5289, 100.9102] },
+      { name: "แก่งคอย", coords: [14.5877, 100.9949] },
+      { name: "มวกเหล็ก", coords: [14.6561, 101.2016] },
       { name: "ปากช่อง", coords: [14.7082, 101.4106] },
+      { name: "ลำตะคอง", coords: [14.8195, 101.5586] },
+      { name: "สีคิ้ว", coords: [14.8924, 101.7204] },
+      { name: "สูงเนิน", coords: [14.8975, 101.8211] },
       { name: "นครราชสีมา", coords: [14.9712, 102.0785] },
+      { name: "ชุมทางถนนจิระ", coords: [14.9729, 102.1112] },
+      { name: "โนนสูง", coords: [15.1742, 102.2546] },
       { name: "บัวใหญ่", coords: [15.5861, 102.4264] },
+      { name: "เมืองพล", coords: [15.8147, 102.5997] },
+      { name: "บ้านไผ่", coords: [16.0603, 102.7312] },
       { name: "ขอนแก่น", coords: [16.4316, 102.8287] },
+      { name: "น้ำพอง", coords: [16.6952, 102.8639] },
+      { name: "กุมภวาปี", coords: [17.1066, 102.9873] },
       { name: "อุดรธานี", coords: [17.4063, 102.8012] },
       { name: "หนองคาย", coords: [17.8686, 102.7289] },
     ],
   },
-  ne_ub_up: {
+  ne_ub: {
     color: "#0d9488",
     stops: [
       { name: "กรุงเทพอภิวัฒน์", coords: [13.8037, 100.5403] },
+      { name: "อยุธยา", coords: [14.3574, 100.5836] },
       { name: "สระบุรี", coords: [14.5289, 100.9102] },
+      { name: "แก่งคอย", coords: [14.5877, 100.9949] },
+      { name: "ปากช่อง", coords: [14.7082, 101.4106] },
       { name: "นครราชสีมา", coords: [14.9712, 102.0785] },
+      { name: "ชุมทางถนนจิระ", coords: [14.9729, 102.1112] },
+      { name: "จักราช", coords: [15.0044, 102.4161] },
+      { name: "ลำปลายมาศ", coords: [15.0258, 102.8384] },
       { name: "บุรีรัมย์", coords: [14.9977, 103.1038] },
       { name: "สุรินทร์", coords: [14.8837, 103.4939] },
+      { name: "ศีขรภูมิ", coords: [14.9437, 103.7889] },
       { name: "ศรีสะเกษ", coords: [15.1149, 104.3292] },
+      { name: "กันทรารมย์", coords: [15.1072, 104.5653] },
       { name: "อุบลราชธานี", coords: [15.1972, 104.8594] },
     ],
   },
-  south_down: {
+  south: {
     color: "#b91c1c",
     stops: [
       { name: "กรุงเทพอภิวัฒน์", coords: [13.8037, 100.5403] },
+      { name: "ศาลายา", coords: [13.8027, 100.3237] },
       { name: "นครปฐม", coords: [13.8229, 100.0623] },
+      { name: "บ้านโป่ง", coords: [13.8169, 99.8744] },
       { name: "ราชบุรี", coords: [13.5364, 99.8213] },
       { name: "เพชรบุรี", coords: [13.1126, 99.9403] },
+      { name: "ชะอำ", coords: [12.7995, 99.9669] },
       { name: "หัวหิน", coords: [12.5673, 99.9547] },
+      { name: "ปราณบุรี", coords: [12.3853, 99.9143] },
+      { name: "กุยบุรี", coords: [12.0837, 99.8532] },
       { name: "ประจวบคีรีขันธ์", coords: [11.8105, 99.7945] },
+      { name: "บางสะพานใหญ่", coords: [11.2131, 99.5125] },
       { name: "ชุมพร", coords: [10.4966, 99.1802] },
+      { name: "หลังสวน", coords: [9.9469, 99.0793] },
+      { name: "ไชยา", coords: [9.3863, 99.1983] },
       { name: "สุราษฎร์ธานี", coords: [9.1235, 99.2336] },
+      { name: "บ้านส้อง", coords: [8.6475, 99.3736] },
       { name: "ทุ่งสง", coords: [8.1636, 99.6798] },
       { name: "พัทลุง", coords: [7.6164, 100.0728] },
       { name: "หาดใหญ่", coords: [7.0049, 100.4682] },
+      { name: "ยะลา", coords: [6.5416, 101.2804] },
+      { name: "สุไหงโก-ลก", coords: [6.0294, 101.9652] },
+    ],
+  },
+  east: {
+    color: "#d97706",
+    stops: [
+      { name: "กรุงเทพ", coords: [13.7393, 100.517] },
+      { name: "หัวหมาก", coords: [13.7383, 100.6454] },
+      { name: "ลาดกระบัง", coords: [13.7282, 100.7478] },
+      { name: "ฉะเชิงเทรา", coords: [13.6887, 101.0632] },
+      { name: "ปราจีนบุรี", coords: [14.0574, 101.3688] },
+      { name: "กบินทร์บุรี", coords: [13.9498, 101.7176] },
+      { name: "สระแก้ว", coords: [13.8141, 102.0721] },
+      { name: "อรัญประเทศ", coords: [13.6929, 102.4998] },
     ],
   },
 };
 
-function getRouteData(routeKey) {
-  const isDown = routeKey.endsWith("_down") && routeKey !== "south_down";
-  const isSouthUp = routeKey === "south_up";
-  let baseKey = routeKey;
-  if (routeKey === "north_down") baseKey = "north_up";
-  if (routeKey === "ne_nk_down") baseKey = "ne_nk_up";
-  if (routeKey === "ne_ub_down") baseKey = "ne_ub_up";
-  if (routeKey === "south_up") baseKey = "south_down";
+function haversineKm(c1, c2) {
+  const R = 6371;
+  const dLat = ((c2[0] - c1[0]) * Math.PI) / 180;
+  const dLng = ((c2[1] - c1[1]) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((c1[0] * Math.PI) / 180) *
+      Math.cos((c2[0] * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
-  const base = ROUTE_WAYPOINTS[baseKey] || ROUTE_WAYPOINTS.north_up;
-  const stops = isDown || isSouthUp ? [...base.stops].reverse() : base.stops;
-  return { color: base.color, stops };
+function findStopIndex(stops, name) {
+  if (!name) return -1;
+  const clean = name.replace("สถานีกลาง", "").replace("ชุมทาง", "").trim();
+  let idx = stops.findIndex((s) => s.name === name || s.name === clean);
+  if (idx >= 0) return idx;
+  return stops.findIndex((s) => name.includes(s.name) || s.name.includes(clean));
+}
+
+function resolveTrackForStations(originName, destName) {
+  for (const line of Object.values(RAIL_LINES)) {
+    const i1 = findStopIndex(line.stops, originName);
+    const i2 = findStopIndex(line.stops, destName);
+    if (i1 >= 0 && i2 >= 0 && i1 !== i2) {
+      const sliced = i1 < i2 ? line.stops.slice(i1, i2 + 1) : line.stops.slice(i2, i1 + 1).reverse();
+      return buildTrackMetrics(line.color, sliced);
+    }
+  }
+  return buildTrackMetrics(RAIL_LINES.north.color, RAIL_LINES.north.stops);
+}
+
+function buildTrackMetrics(color, stops) {
+  const cumKm = [0];
+  for (let i = 1; i < stops.length; i++) {
+    cumKm.push(cumKm[i - 1] + haversineKm(stops[i - 1].coords, stops[i].coords));
+  }
+  return { color, stops, cumKm, totalKm: cumKm[cumKm.length - 1] || 1 };
 }
 
 function getBangkokDateTime() {
@@ -869,121 +971,132 @@ function getBangkokDateTime() {
 }
 
 function getBangkokTodayYMD() {
-  const bkk = getBangkokDateTime();
-  return toYMD(bkk);
+  return toYMD(getBangkokDateTime());
 }
 
-function estimateTrainState(train, stops) {
+function estimateTrainState(train, track) {
   const bkkNow = getBangkokDateTime();
-  const nowMins = bkkNow.getHours() * 60 + bkkNow.getMinutes() + bkkNow.getSeconds() / 60;
+  const nowSec = bkkNow.getHours() * 3600 + bkkNow.getMinutes() * 60 + bkkNow.getSeconds();
   const [dh, dm] = (train.departureTime || "00:00").split(":").map(Number);
   const [ah, am] = (train.arrivalTime || "00:00").split(":").map(Number);
-  const depMins = dh * 60 + dm;
-  let arrMins = ah * 60 + am;
-  const overnight = arrMins <= depMins;
-  if (overnight) arrMins += 1440;
-  const duration = arrMins - depMins;
+  const depSec = dh * 3600 + dm * 60;
+  let arrSec = ah * 3600 + am * 60;
+  const overnight = arrSec <= depSec;
+  if (overnight) arrSec += 86400;
+  const durationSec = Math.max(60, arrSec - depSec);
 
-  let elapsed = null;
+  let elapsedSec = 0;
   let status = "waiting";
 
-  // Check if running from today's departure
-  if (nowMins >= depMins && nowMins <= arrMins) {
-    elapsed = nowMins - depMins;
+  if (nowSec >= depSec && nowSec <= arrSec) {
+    elapsedSec = nowSec - depSec;
     status = "running";
-  } else if (overnight && nowMins + 1440 <= arrMins) {
-    // Overnight train that departed yesterday evening and is still running early morning
-    elapsed = nowMins + 1440 - depMins;
+  } else if (overnight && nowSec + 86400 <= arrSec) {
+    elapsedSec = nowSec + 86400 - depSec;
     status = "running";
-  } else if (nowMins > arrMins) {
+  } else if (nowSec > arrSec) {
     status = "arrived";
-    elapsed = duration;
+    elapsedSec = durationSec;
   }
 
-  let progress = 0;
-  if (status === "running" && duration > 0) {
-    progress = Math.max(0, Math.min(1, elapsed / duration));
-  } else if (status === "arrived") {
-    progress = 1;
-  }
+  const speedKmh = track.totalKm / (durationSec / 3600);
+  const traveledKm =
+    status === "running"
+      ? Math.min(track.totalKm, (elapsedSec / 3600) * speedKmh)
+      : status === "arrived"
+      ? track.totalKm
+      : 0;
 
-  const scaled = progress * (stops.length - 1);
-  const idx = Math.min(Math.floor(scaled), stops.length - 2);
-  const frac = scaled - idx;
+  // Interpolate exact point along track using distance (km)
+  const { stops, cumKm, totalKm } = track;
+  let idx = 0;
+  while (idx < cumKm.length - 2 && cumKm[idx + 1] < traveledKm) idx++;
+  const segLen = Math.max(0.001, cumKm[idx + 1] - cumKm[idx]);
+  const frac = Math.max(0, Math.min(1, (traveledKm - cumKm[idx]) / segLen));
   const p1 = stops[idx].coords;
   const p2 = stops[idx + 1].coords;
   const coords = [p1[0] + (p2[0] - p1[0]) * frac, p1[1] + (p2[1] - p1[1]) * frac];
   const nearestStop = frac < 0.5 ? stops[idx] : stops[idx + 1];
 
-  const remMins = Math.max(0, Math.round(duration - (elapsed || 0)));
+  const remMins = Math.max(0, Math.round((durationSec - elapsedSec) / 60));
   const remH = Math.floor(remMins / 60);
   const remM = remMins % 60;
+  const progress = traveledKm / totalKm;
 
   return {
     status,
-    progress,
     pct: Math.round(progress * 100),
     coords,
+    speedKmh: Math.round(speedKmh),
+    traveledKm: Math.round(traveledKm),
+    totalKm: Math.round(totalKm),
     nearestStation: nearestStop.name,
     remainingText: status === "running" ? `อีก ~${remH} ชม. ${remM} นาที` : "",
   };
 }
 
+let trackedMarker = null;
+
 function renderSelectedTrainOnMap(shouldZoom = false) {
   if (!railwayMap || !selectedTrainLayer) return;
-  selectedTrainLayer.clearLayers();
   const infoBox = document.getElementById("trackedTrainInfo");
 
-  if (!selectedTrainObj) {
+  if (!selectedTrainObj || !activeTrackData) {
+    selectedTrainLayer.clearLayers();
+    trackedMarker = null;
     infoBox.classList.add("hidden");
     return;
   }
 
-  const { color, stops } = getRouteData(currentRouteKey);
-  const state = estimateTrainState(selectedTrainObj, stops);
+  const state = estimateTrainState(selectedTrainObj, activeTrackData);
+  const { color, stops } = activeTrackData;
 
-  // Draw route line for selected train
-  L.polyline(
-    stops.map((s) => s.coords),
-    { color, weight: 4, opacity: 0.75, dashArray: "6 6" }
-  ).addTo(selectedTrainLayer);
+  if (shouldZoom || !trackedMarker) {
+    selectedTrainLayer.clearLayers();
 
-  // Origin & Destination pins
-  L.circleMarker(stops[0].coords, { radius: 6, color: "#16233b", fillColor: "#fff", fillOpacity: 1, weight: 2 })
-    .bindTooltip(`ต้นทาง: ${stops[0].name}`)
-    .addTo(selectedTrainLayer);
-  L.circleMarker(stops[stops.length - 1].coords, { radius: 6, color: "#b91c1c", fillColor: "#fff", fillOpacity: 1, weight: 2 })
-    .bindTooltip(`ปลายทาง: ${stops[stops.length - 1].name}`)
-    .addTo(selectedTrainLayer);
+    L.polyline(
+      stops.map((s) => s.coords),
+      { color, weight: 4.5, opacity: 0.8 }
+    ).addTo(selectedTrainLayer);
 
-  const statusBadge =
-    state.status === "running"
-      ? `<span class="badge-avail">กำลังเดินรถ • ${state.pct}%</span>`
-      : state.status === "waiting"
-      ? `<span class="zone-badge zone-warn">รอออกเวลา ${selectedTrainObj.departureTime}</span>`
-      : `<span class="badge-full">ถึงปลายทางแล้ว</span>`;
+    L.circleMarker(stops[0].coords, { radius: 6, color: "#16233b", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+      .bindTooltip(`ต้นทาง: ${stops[0].name}`)
+      .addTo(selectedTrainLayer);
+    L.circleMarker(stops[stops.length - 1].coords, { radius: 6, color: "#b91c1c", fillColor: "#fff", fillOpacity: 1, weight: 2 })
+      .bindTooltip(`ปลายทาง: ${stops[stops.length - 1].name}`)
+      .addTo(selectedTrainLayer);
 
-  const trainIcon = L.divIcon({
-    className: "",
-    html: `<div class="train-pulse-wrap"><span class="train-pulse-ring"></span><span class="train-core">🚆</span></div>`,
-    iconSize: [38, 38],
-    iconAnchor: [19, 19],
-  });
+    const trainIcon = L.divIcon({
+      className: "",
+      html: `<div class="train-pulse-wrap"><span class="train-pulse-ring"></span><span class="train-core">🚆</span></div>`,
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
+    });
+    trackedMarker = L.marker(state.coords, { icon: trainIcon, zIndexOffset: 1000 }).addTo(selectedTrainLayer);
+    if (shouldZoom) {
+      railwayMap.flyTo(state.coords, 10, { duration: 0.8 });
+    }
+  } else {
+    // Smoothly glide existing marker along real track at real speed!
+    trackedMarker.setLatLng(state.coords);
+  }
 
-  const marker = L.marker(state.coords, { icon: trainIcon, zIndexOffset: 1000 }).addTo(selectedTrainLayer);
-  marker.bindPopup(`
-    <div style="min-width:200px">
+  trackedMarker.bindPopup(`
+    <div style="min-width:210px">
       <strong>🚆 ขบวน ${escapeHtml(selectedTrainObj.trainNo)} (${escapeHtml(selectedTrainObj.trainTypeNameTh)})</strong><br>
       เวลา: ${escapeHtml(selectedTrainObj.departureTime)} → ${escapeHtml(selectedTrainObj.arrivalTime)}<br>
-      <strong>คาดการณ์ใกล้สถานี:</strong> ${escapeHtml(state.nearestStation)} (${state.pct}%)<br>
-      ${state.remainingText ? `<small>${state.remainingText}</small>` : ""}
+      <strong>ความเร็วเฉลี่ยจริง:</strong> ~${state.speedKmh} กม./ชม.<br>
+      <strong>ระยะทาง:</strong> ${state.traveledKm} / ${state.totalKm} กม. (${state.pct}%)<br>
+      <strong>ใกล้สถานี:</strong> ${escapeHtml(state.nearestStation)}
     </div>
   `);
 
-  if (shouldZoom) {
-    railwayMap.flyTo(state.coords, 9, { duration: 0.8 });
-    marker.openPopup();
-  }
+  const statusBadge =
+    state.status === "running"
+      ? `<span class="badge-avail">กำลังวิ่ง ~${state.speedKmh} กม./ชม. (${state.pct}%)</span>`
+      : state.status === "waiting"
+      ? `<span class="zone-badge zone-warn">รอออกเวลา ${selectedTrainObj.departureTime}</span>`
+      : `<span class="badge-full">ถึงปลายทางแล้ว</span>`;
 
   infoBox.classList.remove("hidden");
   infoBox.innerHTML = `
@@ -991,41 +1104,57 @@ function renderSelectedTrainOnMap(shouldZoom = false) {
       <strong>🚆 ขบวน ${escapeHtml(selectedTrainObj.trainNo)} (${escapeHtml(selectedTrainObj.trainTypeNameTh)})</strong>
       • ${escapeHtml(stops[0].name)} (${escapeHtml(selectedTrainObj.departureTime)}) → ${escapeHtml(stops[stops.length - 1].name)} (${escapeHtml(selectedTrainObj.arrivalTime)})
       <div style="font-size:0.82rem;color:#475569;margin-top:2px;">
-        คาดการณ์ตำแหน่งปัจจุบัน: <strong>ใกล้สถานี${escapeHtml(state.nearestStation)}</strong> ${state.remainingText ? `(${state.remainingText})` : ""}
+        ตำแหน่งคาดการณ์: <strong>ใกล้สถานี${escapeHtml(state.nearestStation)}</strong> • ระยะทาง ${state.traveledKm}/${state.totalKm} กม. ${state.remainingText ? `(${state.remainingText})` : ""}
       </div>
     </div>
     <div>${statusBadge}</div>
   `;
 }
 
-async function loadRouteTrainsForTracking() {
-  const routeSel = document.getElementById("trackRouteSelect");
+function populateTrainSelect() {
   const trainSel = document.getElementById("trackTrainSelect");
-  if (!routeSel || !trainSel) return;
+  const filterNo = (document.getElementById("trTrainNoInput")?.value || "").trim().toLowerCase();
+  const list = filterNo
+    ? currentRouteTrains.filter((t) => t.trainNo.toLowerCase().includes(filterNo))
+    : currentRouteTrains;
 
-  const [originId, destId, routeKey] = routeSel.value.split(":");
-  currentRouteKey = routeKey;
+  if (list.length === 0) {
+    trainSel.innerHTML = `<option value="">-- ไม่พบขบวนรถที่ตรงกันวันนี้ --</option>`;
+    return;
+  }
+
+  const opts = list.map((t) => {
+    const origIdx = currentRouteTrains.indexOf(t);
+    const st = estimateTrainState(t, activeTrackData);
+    const tag =
+      st.status === "running"
+        ? `🟢 กำลังวิ่ง (${st.pct}% - ใกล้${st.nearestStation})`
+        : st.status === "waiting"
+        ? `🟡 รอออก ${t.departureTime}`
+        : `⚪ ถึงแล้ว`;
+    return `<option value="${origIdx}">ขบวน ${escapeHtml(t.trainNo)} (${t.departureTime}→${t.arrivalTime}) • ${tag}</option>`;
+  });
+
+  trainSel.innerHTML = `<option value="">-- เลือกขบวนรถเพื่อซูมติดตาม (ทั้งหมด ${list.length} ขบวน) --</option>${opts.join("")}`;
+}
+
+async function loadRouteTrainsForTracking() {
+  const originId = document.getElementById("trOriginId")?.value;
+  const destId = document.getElementById("trDestId")?.value;
+  const originName = document.getElementById("trOriginInput")?.value || "";
+  const destName = document.getElementById("trDestInput")?.value || "";
+  const trainSel = document.getElementById("trackTrainSelect");
+  if (!originId || !destId || !trainSel) return;
+
+  activeTrackData = resolveTrackForStations(originName, destName);
   trainSel.innerHTML = `<option value="">-- กำลังโหลดขบวนรถวันนี้... --</option>`;
 
   try {
     const todayBkk = getBangkokTodayYMD();
-    const res = await fetch(`/api/v1/trains?origin_id=${originId}&dest_id=${destId}&date=${todayBkk}`);
+    const res = await fetch(`/api/v1/tracking/trains?origin_id=${originId}&dest_id=${destId}&date=${todayBkk}`);
     const data = await res.json();
     currentRouteTrains = data.trains || [];
-
-    const { stops } = getRouteData(currentRouteKey);
-    const opts = currentRouteTrains.map((t, idx) => {
-      const st = estimateTrainState(t, stops);
-      const tag =
-        st.status === "running"
-          ? `🟢 กำลังวิ่ง (${st.pct}% - ใกล้${st.nearestStation})`
-          : st.status === "waiting"
-          ? `🟡 รอออก ${t.departureTime}`
-          : `⚪ ถึงแล้ว`;
-      return `<option value="${idx}">ขบวน ${escapeHtml(t.trainNo)} (${t.departureTime}→${t.arrivalTime}) • ${tag}</option>`;
-    });
-
-    trainSel.innerHTML = `<option value="">-- เลือกขบวนรถเพื่อซูมติดตาม (ภาพรวมแสดงเฉพาะจุดเกิดเหตุ) --</option>${opts.join("")}`;
+    populateTrainSelect();
   } catch (err) {
     trainSel.innerHTML = `<option value="">-- โหลดขบวนรถไม่สำเร็จ --</option>`;
   }
@@ -1053,7 +1182,6 @@ async function loadTrackingData() {
   try {
     const res = await fetch("/api/v1/tracking/network");
     const data = await res.json();
-
     updatedEl.textContent = `อัปเดต: ${data.generatedAt || "-"}`;
 
     const zones = data.zones || [];
@@ -1142,8 +1270,7 @@ function initTrackingTab() {
       maxZoom: 18,
     }).addTo(railwayMap);
 
-    // Draw subtle rail network lines in background
-    Object.values(ROUTE_WAYPOINTS).forEach((r) => {
+    Object.values(RAIL_LINES).forEach((r) => {
       L.polyline(
         r.stops.map((s) => s.coords),
         { color: r.color, weight: 2.5, opacity: 0.35 }
@@ -1159,23 +1286,43 @@ function initTrackingTab() {
     if (liveUpdateTimer) clearInterval(liveUpdateTimer);
     liveUpdateTimer = setInterval(() => {
       if (selectedTrainObj) renderSelectedTrainOnMap(false);
-    }, 5000);
+    }, 250);
   } else if (railwayMap) {
     setTimeout(() => railwayMap.invalidateSize(), 150);
   }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  setupCombobox("trOriginInput", "trOriginId", "trOriginDropdown");
+  setupCombobox("trDestInput", "trDestId", "trDestDropdown");
+
+  const trSwap = document.getElementById("trSwapBtn");
+  if (trSwap) {
+    trSwap.addEventListener("click", () => {
+      const oIn = document.getElementById("trOriginInput");
+      const oId = document.getElementById("trOriginId");
+      const dIn = document.getElementById("trDestInput");
+      const dId = document.getElementById("trDestId");
+      [oIn.value, dIn.value] = [dIn.value, oIn.value];
+      [oId.value, dId.value] = [dId.value, oId.value];
+    });
+  }
+
   const refBtn = document.getElementById("refreshTrackingBtn");
   if (refBtn) refBtn.addEventListener("click", loadTrackingData);
 
-  const routeSel = document.getElementById("trackRouteSelect");
-  if (routeSel) {
-    routeSel.addEventListener("change", () => {
+  const loadTrainsBtn = document.getElementById("trLoadTrainsBtn");
+  if (loadTrainsBtn) {
+    loadTrainsBtn.addEventListener("click", () => {
       selectedTrainObj = null;
       renderSelectedTrainOnMap(false);
       loadRouteTrainsForTracking();
     });
+  }
+
+  const trainNoInput = document.getElementById("trTrainNoInput");
+  if (trainNoInput) {
+    trainNoInput.addEventListener("input", populateTrainSelect);
   }
 
   const trainSel = document.getElementById("trackTrainSelect");
@@ -1197,4 +1344,5 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
 

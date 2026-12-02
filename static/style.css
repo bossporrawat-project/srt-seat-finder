@@ -1488,3 +1488,9 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+.tracking-picker-btns {
+  display: flex;
+  flex-direction: row !important;
+  gap: 8px;
+}
