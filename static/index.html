@@ -278,20 +278,50 @@
     <div id="tab-tracking" class="hidden">
       <section class="hero-intro tracking-head">
         <div>
-          <h1>ติดตามสถานะเดินรถ &amp; แผนที่จุดเกิดเหตุ</h1>
-          <p>ดึงสถานะเครือข่ายรถไฟ รฟท. แบบเรียลไทม์ พร้อมแอนิเมชันขบวนรถและจุดแจ้งเตือนปิดทาง/เหตุขัดข้องบนแผนที่ประเทศไทย</p>
+          <h1>ติดตามรถไฟ (Real-time) &amp; แผนที่สถานการณ์</h1>
+          <p>ภาพรวมแสดงเฉพาะจุดเกิดเหตุ/ปิดทางจริงจากการรถไฟฯ หรือเลือกขบวนรถเพื่อซูมดูตำแหน่งคาดการณ์แบบเรียลไทม์ตามตารางเดินรถ</p>
         </div>
         <div class="tracking-head-actions">
-          <button type="button" id="refreshTrackingBtn" class="btn-primary">รีเฟรชข้อมูลสด</button>
-          <a href="https://ttsview.railway.co.th/v3" target="_blank" rel="noopener" class="book-btn">ดูพิกัด GPS รายขบวนบน TTS View ↗</a>
+          <button type="button" id="refreshTrackingBtn" class="btn-secondary">รีเฟรชข้อมูลสด</button>
+          <a href="https://ttsview.railway.co.th/v3" target="_blank" rel="noopener" class="book-btn">ดูพิกัด GPS จริงบน TTS View ↗</a>
         </div>
+      </section>
+
+      <!-- Train Selector Bar -->
+      <section class="search-card tracking-picker">
+        <div class="tracking-picker-grid">
+          <div class="field-group">
+            <label for="trackRouteSelect">1. เลือกเส้นทาง</label>
+            <select id="trackRouteSelect">
+              <option value="1679:74:north_up">กรุงเทพอภิวัฒน์ → เชียงใหม่ (สายเหนือ ขาขึ้น)</option>
+              <option value="74:1679:north_down">เชียงใหม่ → กรุงเทพอภิวัฒน์ (สายเหนือ ขาล่อง)</option>
+              <option value="1679:142:ne_nk_up">กรุงเทพอภิวัฒน์ → หนองคาย (สายอีสาน)</option>
+              <option value="142:1679:ne_nk_down">หนองคาย → กรุงเทพอภิวัฒน์ (สายอีสาน)</option>
+              <option value="1679:155:ne_ub_up">กรุงเทพอภิวัฒน์ → อุบลราชธานี (สายอีสาน)</option>
+              <option value="155:1679:ne_ub_down">อุบลราชธานี → กรุงเทพอภิวัฒน์ (สายอีสาน)</option>
+              <option value="1679:341:south_down">กรุงเทพอภิวัฒน์ → หาดใหญ่ (สายใต้ ขาล่อง)</option>
+              <option value="341:1679:south_up">หาดใหญ่ → กรุงเทพอภิวัฒน์ (สายใต้ ขาขึ้น)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="trackTrainSelect">2. เลือกขบวนรถวันนี้ (จะซูมเข้าขบวนที่เลือกทันที)</label>
+            <select id="trackTrainSelect">
+              <option value="">-- กำลังโหลดขบวนรถวันนี้... --</option>
+            </select>
+          </div>
+          <div class="field-group tracking-picker-btns">
+            <button type="button" id="resetOverviewBtn" class="btn-secondary">ดูภาพรวมสถานการณ์</button>
+          </div>
+        </div>
+        <div id="trackedTrainInfo" class="tracked-info hidden"></div>
       </section>
 
       <div class="tracking-layout">
         <div class="map-card">
           <div class="map-legend">
-            <span class="legend-item"><span class="dot dot-train"></span> ขบวนรถกำลังเดินรถ (จำลอง)</span>
-            <span class="legend-item"><span class="dot dot-alert"></span> จุดเกิดเหตุ / ปิดทาง (กระพริบ)</span>
+            <span class="legend-item">🚨 เหตุขัดข้อง/อุบัติเหตุ</span>
+            <span class="legend-item">🚧 ปิดทาง/จำกัดความเร็ว</span>
+            <span class="legend-item">🚆 ขบวนที่เลือก (Real-time)</span>
             <span class="legend-item" id="trackingUpdatedAt">กำลังโหลดข้อมูล...</span>
           </div>
           <div id="railwayMap" class="railway-map"></div>
@@ -307,7 +337,7 @@
 
           <div class="api-card">
             <div class="api-card-head">
-              <h2>จุดเกิดเหตุ / ปิดทางปัจจุบัน</h2>
+              <h2>อุบัติเหตุ / จุดปิดทางปัจจุบัน</h2>
               <span id="alertCountBadge" class="badge-full">0 จุด</span>
             </div>
             <div id="alertList" class="alert-list">กำลังโหลด...</div>

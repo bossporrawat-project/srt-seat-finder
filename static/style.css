@@ -1416,3 +1416,75 @@ code {
     height: 400px;
   }
 }
+
+/* Tracking Picker & Distinct Incident Icons */
+.tracking-picker {
+  margin-bottom: 16px;
+  padding: 16px 20px;
+}
+
+.tracking-picker-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.tracked-info {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  color: var(--navy);
+}
+
+.alert-core.warn {
+  background: #d97706;
+}
+
+.alert-pulse-ring.warn {
+  background: rgba(217, 119, 6, 0.45);
+}
+
+.train-pulse-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+}
+
+.train-pulse-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(2, 132, 199, 0.4);
+  animation: alertPulse 1.6s infinite ease-out;
+}
+
+.train-core {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #0284c7;
+  color: #fff;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.45);
+}
+
+@media (max-width: 860px) {
+  .tracking-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
