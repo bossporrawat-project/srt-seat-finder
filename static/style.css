@@ -993,3 +993,18 @@ code {
 .footer-note {
   font-size: 0.78rem;
 }
+
+.merchant-qr-img {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  border-radius: 10px;
+  display: block;
+  margin: 0 auto 10px;
+}
+
+.donate-actions {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
