@@ -490,3 +490,85 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("searchForm").addEventListener("submit", startScan);
   document.getElementById("stopBtn").addEventListener("click", stopScan);
 });
+
+// ---------------- Donate Modal (PromptPay QR) ----------------
+async function loadDonateQr(amount) {
+  const qrBox = document.getElementById("donateQrBox");
+  const unconf = document.getElementById("donateUnconfigured");
+  const bmcWrap = document.getElementById("donateBmcWrap");
+  const bmcLink = document.getElementById("donateBmcLink");
+
+  try {
+    const q = amount && amount > 0 ? `?amount=${encodeURIComponent(amount)}` : "";
+    const res = await fetch(`/api/v1/donate-qr${q}`);
+    const data = await res.json();
+
+    if (data.bmcUrl) {
+      bmcLink.href = data.bmcUrl;
+      bmcWrap.classList.remove("hidden");
+    } else {
+      bmcWrap.classList.add("hidden");
+    }
+
+    if (!data.configured || !data.payload) {
+      qrBox.classList.add("hidden");
+      unconf.classList.remove("hidden");
+      return;
+    }
+
+    unconf.classList.add("hidden");
+    qrBox.classList.remove("hidden");
+    document.getElementById("donateNameLabel").textContent = data.name || "";
+    document.getElementById("donateIdLabel").textContent =
+      amount && amount > 0
+        ? `PromptPay: ${data.promptpayId} • ยอด ฿${Number(amount).toLocaleString()}`
+        : `PromptPay: ${data.promptpayId} • ระบุยอดเองในแอปธนาคาร`;
+
+    if (window.QRCode) {
+      await QRCode.toCanvas(document.getElementById("donateQrCanvas"), data.payload, {
+        width: 210,
+        margin: 1,
+      });
+    }
+  } catch (err) {
+    console.error("Donate QR error:", err);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const modal = document.getElementById("donateModal");
+  const openBtn = document.getElementById("openDonateBtn");
+  const closeBtn = document.getElementById("closeDonateBtn");
+  const customInput = document.getElementById("customDonateAmt");
+  let currentAmt = 20;
+
+  if (!modal || !openBtn) return;
+
+  openBtn.addEventListener("click", () => {
+    modal.classList.remove("hidden");
+    loadDonateQr(currentAmt);
+  });
+
+  closeBtn.addEventListener("click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
+  });
+
+  document.querySelectorAll(".donate-amounts .pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".donate-amounts .pill").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentAmt = Number(btn.dataset.amt || 0);
+      customInput.value = "";
+      loadDonateQr(currentAmt);
+    });
+  });
+
+  let amtTimer = null;
+  customInput.addEventListener("input", () => {
+    document.querySelectorAll(".donate-amounts .pill").forEach((b) => b.classList.remove("active"));
+    currentAmt = Number(customInput.value || 0);
+    clearTimeout(amtTimer);
+    amtTimer = setTimeout(() => loadDonateQr(currentAmt), 250);
+  });
+});

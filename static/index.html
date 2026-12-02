@@ -35,6 +35,7 @@
           <button type="button" class="nav-tab active" data-tab="finder">ค้นหาตั๋วว่าง</button>
           <button type="button" class="nav-tab" data-tab="api">API SaaS</button>
         </nav>
+        <button type="button" id="openDonateBtn" class="donate-btn">☕ สนับสนุน</button>
         <a href="https://dticket.railway.co.th/DTicketPublicWeb/home/Home" target="_blank" rel="noopener" class="dticket-link">
           เปิด D-Ticket ↗
         </a>
@@ -255,6 +256,49 @@
     </div>
   </main>
 
+  <!-- Donate Modal -->
+  <div id="donateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="donateTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="donateTitle">☕ สนับสนุนผู้พัฒนา</h2>
+        <button type="button" id="closeDonateBtn" class="modal-close" aria-label="ปิด">✕</button>
+      </div>
+      <p class="modal-desc">
+        หากระบบนี้ช่วยให้คุณหาตั๋วรถไฟได้ง่ายขึ้น สามารถเลี้ยงกาแฟผู้พัฒนาได้ผ่าน <strong>PromptPay QR</strong> (ไม่มีค่าธรรมเนียม)
+      </p>
+
+      <div class="donate-amounts">
+        <button type="button" class="pill active" data-amt="20">฿20</button>
+        <button type="button" class="pill" data-amt="50">฿50</button>
+        <button type="button" class="pill" data-amt="100">฿100</button>
+        <button type="button" class="pill" data-amt="0">ตามศรัทธา</button>
+      </div>
+
+      <div class="donate-custom">
+        <input type="number" id="customDonateAmt" min="0" max="100000" placeholder="หรือระบุจำนวนเงิน (บาท)">
+      </div>
+
+      <div id="donateQrBox" class="donate-qr-box">
+        <div class="promptpay-banner">THAI QR PAYMENT • PROMPTPAY</div>
+        <canvas id="donateQrCanvas"></canvas>
+        <div id="donateNameLabel" class="donate-name"></div>
+        <div id="donateIdLabel" class="donate-id"></div>
+      </div>
+
+      <div id="donateUnconfigured" class="donate-unconfigured hidden">
+        <strong>ยังไม่ได้ตั้งค่า PromptPay ID</strong><br>
+        เจ้าของเว็บสามารถไปตั้งค่า Environment Variable บน Vercel ชื่อ
+        <code>DONATE_PROMPTPAY_ID</code> (เบอร์โทร 10 หลัก หรือเลขบัตรประชาชน 13 หลัก)
+        และ <code>DONATE_NAME</code> (ชื่อผู้รับ) ระบบจะสร้าง QR PromptPay ให้อัตโนมัติครับ
+      </div>
+
+      <div id="donateBmcWrap" class="donate-bmc hidden">
+        <a id="donateBmcLink" href="#" target="_blank" rel="noopener" class="book-btn">หรือสนับสนุนผ่าน Buy Me a Coffee ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

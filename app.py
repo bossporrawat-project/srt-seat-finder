@@ -26,6 +26,9 @@ SAAS_API_KEYS = {
     k.strip() for k in os.getenv("SAAS_API_KEYS", "").split(",") if k.strip()
 }
 RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
+DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
+DONATE_NAME = os.getenv("DONATE_NAME", "ผู้พัฒนา SRT Seat Finder").strip()
+DONATE_BMC_URL = os.getenv("DONATE_BMC_URL", "").strip()
 
 app = FastAPI(
     title="SRT Seat Finder API",
@@ -323,6 +326,68 @@ async def health_check() -> Dict[str, Any]:
         "version": "1.0.0",
         "apiKeyRequired": SAAS_REQUIRE_KEY,
         "rateLimitPerMin": RATE_LIMIT_PER_MIN,
+    }
+
+
+def _tlv(tag: str, value: str) -> str:
+    return f"{tag}{len(value):02d}{value}"
+
+
+def _crc16_ccitt(data: str) -> str:
+    crc = 0xFFFF
+    for ch in data.encode("ascii"):
+        crc ^= ch << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return f"{crc:04X}"
+
+
+def generate_promptpay_payload(target: str, amount: Optional[float] = None) -> str:
+    digits = "".join(c for c in target if c.isdigit())
+    if len(digits) == 10 and digits.startswith("0"):
+        target_field = _tlv("01", "0066" + digits[1:])
+    elif len(digits) == 13:
+        target_field = _tlv("02", digits)
+    elif len(digits) == 15:
+        target_field = _tlv("03", digits)
+    else:
+        target_field = _tlv("01", digits)
+
+    merchant_info = _tlv("00", "A000000677010111") + target_field
+    parts = [
+        _tlv("00", "01"),
+        _tlv("01", "12" if amount and amount > 0 else "11"),
+        _tlv("29", merchant_info),
+        _tlv("53", "764"),
+        _tlv("58", "TH"),
+    ]
+    if amount and amount > 0:
+        parts.append(_tlv("54", f"{amount:.2f}"))
+
+    body = "".join(parts) + "6304"
+    return body + _crc16_ccitt(body)
+
+
+@app.get("/api/v1/donate-qr", tags=["System"])
+async def api_v1_donate_qr(
+    amount: Optional[float] = Query(default=None, ge=0, le=100000),
+) -> Dict[str, Any]:
+    configured = bool(DONATE_PROMPTPAY_ID)
+    payload = (
+        generate_promptpay_payload(DONATE_PROMPTPAY_ID, amount)
+        if configured
+        else ""
+    )
+    return {
+        "configured": configured,
+        "name": DONATE_NAME,
+        "promptpayId": DONATE_PROMPTPAY_ID if configured else "",
+        "amount": amount,
+        "payload": payload,
+        "bmcUrl": DONATE_BMC_URL,
     }
 
 
