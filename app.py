@@ -26,8 +26,8 @@ SAAS_API_KEYS = {
     k.strip() for k in os.getenv("SAAS_API_KEYS", "").split(",") if k.strip()
 }
 RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
-DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
-DONATE_NAME = os.getenv("DONATE_NAME", "ผู้พัฒนา SRT Seat Finder").strip()
+DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "004666030271260").strip()
+DONATE_NAME = os.getenv("DONATE_NAME", "นาย ปรวรรษ ธีรภากร (MAKE by KBank)").strip()
 DONATE_BMC_URL = os.getenv("DONATE_BMC_URL", "").strip()
 SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 bossporrawat-project • สงวนลิขสิทธิ์").strip()
 
