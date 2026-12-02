@@ -1,0 +1,544 @@
+import asyncio
+import http.cookiejar
+import json
+import os
+import time
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+BASE_URL = "https://dticket.railway.co.th/DTicketPublicWeb"
+APP_DIR = Path(__file__).parent
+STATIC_DIR = APP_DIR / "static"
+
+# SaaS Configuration via Environment Variables
+SAAS_REQUIRE_KEY = os.getenv("SAAS_REQUIRE_KEY", "false").lower() == "true"
+SAAS_API_KEYS = {
+    k.strip() for k in os.getenv("SAAS_API_KEYS", "").split(",") if k.strip()
+}
+RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
+
+app = FastAPI(
+    title="SRT Seat Finder API",
+    description=(
+        "REST API สำหรับค้นหาวันที่มีที่นั่งว่างและตรวจสอบขบวนรถไฟ "
+        "ของการรถไฟแห่งประเทศไทย (SRT D-Ticket)"
+    ),
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining"],
+)
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+_stations_cache: Dict[str, Any] = {"data": None, "ts": 0.0}
+_rate_buckets: Dict[str, List[float]] = defaultdict(list)
+_executor = ThreadPoolExecutor(max_workers=6)
+
+
+def verify_saas_access(
+    request: Request,
+    response: Response,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    api_key: Optional[str] = Query(default=None),
+) -> str:
+    """Optional API Key authentication + per-minute rate limiting for /api/v1/*."""
+    key = x_api_key or api_key or ""
+    if SAAS_REQUIRE_KEY:
+        if not key or (SAAS_API_KEYS and key not in SAAS_API_KEYS):
+            raise HTTPException(
+                status_code=401,
+                detail={
+                    "error": "invalid_api_key",
+                    "message": "Missing or invalid X-API-Key header.",
+                },
+            )
+
+    client_id = key or (request.client.host if request.client else "anonymous")
+    now = time.time()
+    window_start = now - 60.0
+    hits = [t for t in _rate_buckets[client_id] if t > window_start]
+    if len(hits) >= RATE_LIMIT_PER_MIN:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": "rate_limit_exceeded",
+                "message": f"Rate limit exceeded ({RATE_LIMIT_PER_MIN} requests/minute).",
+            },
+        )
+    hits.append(now)
+    _rate_buckets[client_id] = hits
+
+    response.headers["X-RateLimit-Limit"] = str(RATE_LIMIT_PER_MIN)
+    response.headers["X-RateLimit-Remaining"] = str(
+        max(0, RATE_LIMIT_PER_MIN - len(hits))
+    )
+    return client_id
+
+
+class SRTClient:
+    """Thread-safe lightweight HTTP client for SRT D-Ticket public endpoints."""
+
+    def __init__(self) -> None:
+        self.cj = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.cj)
+        )
+        self.opener.addheaders = [
+            (
+                "User-Agent",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+            ),
+            ("Accept-Language", "th-TH,th;q=0.9,en;q=0.8"),
+        ]
+        self._initialized = False
+
+    def ensure_session(self) -> None:
+        if not self._initialized:
+            req = urllib.request.Request(f"{BASE_URL}/home/Home")
+            with self.opener.open(req, timeout=15) as resp:
+                resp.read()
+            self._initialized = True
+
+    def post_form(self, path: str, params: Dict[str, str]) -> Dict[str, Any]:
+        self.ensure_session()
+        data = urllib.parse.urlencode(params).encode("utf-8")
+        req = urllib.request.Request(
+            f"{BASE_URL}/{path}",
+            data=data,
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": f"{BASE_URL}/booking/booking",
+            },
+        )
+        with self.opener.open(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8")
+        return json.loads(raw)
+
+
+def fetch_stations_sync() -> List[Dict[str, Any]]:
+    now = time.time()
+    if _stations_cache["data"] is not None and (now - _stations_cache["ts"]) < 3600:
+        return _stations_cache["data"]
+
+    client = SRTClient()
+    res = client.post_form("home/Home/getStation", {"LineId": ""})
+    stations = res.get("data") or []
+    cleaned = [
+        {
+            "id": str(s.get("stationId", "")),
+            "no": str(s.get("stationNo", "")),
+            "nameTh": s.get("stationNameTh", ""),
+            "nameEn": s.get("stationNameEn", ""),
+            "codeTh": s.get("stationCodeTh", ""),
+            "codeEn": s.get("stationCodeEn", ""),
+            "lineId": str(s.get("lineId", "")),
+        }
+        for s in stations
+        if s.get("status", "Y") == "Y"
+    ]
+    _stations_cache["data"] = cleaned
+    _stations_cache["ts"] = now
+    return cleaned
+
+
+def scan_single_date_sync(
+    date_str: str,
+    origin_id: str,
+    dest_id: str,
+    coach_class: str = "all",
+    seat_type: str = "all",
+    air_type: str = "all",
+    min_seats: int = 1,
+    train_filter: str = "",
+) -> Dict[str, Any]:
+    """Fetch all trips and coaches for a single date (dd/mm/yyyy AD) and filter matches."""
+    client = SRTClient()
+    try:
+        trip_res = client.post_form(
+            "booking/booking/getTrip",
+            {
+                "tripType": "1",
+                "provinceStartId": origin_id,
+                "provinceEndId": dest_id,
+                "dateStart": date_str,
+                "dateEnd": "",
+            },
+        )
+    except Exception as exc:
+        return {
+            "date": date_str,
+            "error": str(exc),
+            "trains": [],
+            "matchedCount": 0,
+            "totalTrains": 0,
+        }
+
+    if trip_res.get("errorCode") != "S_SUCCESS" or not trip_res.get("data"):
+        return {
+            "date": date_str,
+            "error": None,
+            "trains": [],
+            "matchedCount": 0,
+            "totalTrains": 0,
+        }
+
+    trips = trip_res["data"]
+    train_filter_tokens = [
+        t.strip().lower() for t in train_filter.split(",") if t.strip()
+    ]
+
+    trains_out = []
+    matched_trains = 0
+
+    for t in trips:
+        train_no = str(t.get("trainNo", ""))
+        train_type_th = t.get("trainTypeNameTh", "")
+        if train_filter_tokens:
+            haystack = (
+                f"{train_no} {train_type_th} {t.get('trainTypeNameEn', '')}".lower()
+            )
+            if not any(tok in haystack for tok in train_filter_tokens):
+                continue
+
+        try:
+            coach_res = client.post_form(
+                "booking/booking/getTrainCoach",
+                {
+                    "tripId": str(t["tripId"]),
+                    "provinceStartId": origin_id,
+                    "provinceEndId": dest_id,
+                },
+            )
+            coaches = (coach_res.get("data") or {}).get("results") or []
+        except Exception:
+            coaches = []
+
+        matched_coaches = []
+        for c in coaches:
+            c_class = str(c.get("coachClass", ""))
+            c_seat = str(c.get("coachSeatType", ""))
+            c_air = str(c.get("coachAirType", ""))
+            avail = int(c.get("availableSeatCount") or 0)
+
+            if coach_class and coach_class != "all" and c_class != coach_class:
+                continue
+            if seat_type and seat_type != "all" and c_seat != seat_type:
+                continue
+            if air_type and air_type != "all" and c_air != air_type:
+                continue
+            if avail < min_seats:
+                continue
+
+            prices = [
+                float(s["seatFeeAmt"])
+                for s in (c.get("coachSeats") or [])
+                if s.get("seatFeeAmt") is not None
+            ]
+            seat_labels = [
+                {
+                    "name": s.get("seatTypNameTh") or c.get("coachSeatTypeTh", ""),
+                    "price": s.get("seatFeeAmt"),
+                }
+                for s in (c.get("coachSeats") or [])
+            ]
+
+            matched_coaches.append(
+                {
+                    "coachId": c.get("coachId"),
+                    "coachNo": c.get("coachNo"),
+                    "coachDesc": c.get("coachDesc", ""),
+                    "coachClass": c_class,
+                    "coachClassDescTh": c.get("coachClassDescTh", ""),
+                    "coachSeatType": c_seat,
+                    "coachSeatTypeTh": c.get("coachSeatTypeTh", ""),
+                    "coachAirType": c_air,
+                    "coachAirTypeTh": c.get("coachAirTypeTh", ""),
+                    "availableSeatCount": avail,
+                    "minPrice": min(prices) if prices else None,
+                    "maxPrice": max(prices) if prices else None,
+                    "seats": seat_labels,
+                }
+            )
+
+        if matched_coaches:
+            matched_trains += 1
+            trains_out.append(
+                {
+                    "tripId": t.get("tripId"),
+                    "trainNo": train_no,
+                    "trainTypeNameTh": train_type_th,
+                    "trainTypeNameEn": t.get("trainTypeNameEn", ""),
+                    "departureTime": t.get("departureTime", ""),
+                    "arrivalTime": t.get("arrivalTime", ""),
+                    "coaches": matched_coaches,
+                    "totalAvailableSeats": sum(
+                        c["availableSeatCount"] for c in matched_coaches
+                    ),
+                }
+            )
+
+    return {
+        "date": date_str,
+        "error": None,
+        "trains": trains_out,
+        "matchedCount": matched_trains,
+        "totalTrains": len(trips),
+    }
+
+
+@app.get("/", include_in_schema=False)
+async def index() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+# ---------------- SaaS REST API v1 ----------------
+
+
+@app.get("/api/v1/health", tags=["System"])
+async def health_check() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "srt-seat-finder-api",
+        "version": "1.0.0",
+        "apiKeyRequired": SAAS_REQUIRE_KEY,
+        "rateLimitPerMin": RATE_LIMIT_PER_MIN,
+    }
+
+
+@app.get("/api/v1/stations", tags=["Stations"])
+async def api_v1_stations(
+    q: Optional[str] = Query(default=None, description="ค้นหาชื่อสถานี (ไทย/อังกฤษ) หรือรหัส"),
+    line_id: Optional[str] = Query(default=None, description="กรองสาย (1=เหนือ, 2=อีสาน, 3=ตะวันออก, 4=ใต้)"),
+    _: str = Depends(verify_saas_access),
+) -> Dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    stations = await loop.run_in_executor(_executor, fetch_stations_sync)
+    if line_id:
+        stations = [s for s in stations if s["lineId"] == line_id]
+    if q:
+        ql = q.strip().lower()
+        stations = [
+            s
+            for s in stations
+            if ql in s["nameTh"].lower()
+            or ql in s["nameEn"].lower()
+            or ql in s["codeTh"].lower()
+            or ql in s["codeEn"].lower()
+        ]
+    return {"count": len(stations), "stations": stations}
+
+
+@app.get("/api/v1/trains", tags=["Availability"])
+async def api_v1_trains(
+    origin_id: str = Query(..., description="รหัสสถานีต้นทาง (stationId)"),
+    dest_id: str = Query(..., description="รหัสสถานีปลายทาง (stationId)"),
+    date: str = Query(..., description="วันที่เดินทาง YYYY-MM-DD"),
+    _: str = Depends(verify_saas_access),
+) -> Dict[str, Any]:
+    try:
+        dt = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
+
+    loop = asyncio.get_running_loop()
+    res = await loop.run_in_executor(
+        _executor,
+        scan_single_date_sync,
+        dt.strftime("%d/%m/%Y"),
+        origin_id,
+        dest_id,
+        "all",
+        "all",
+        "all",
+        0,
+        "",
+    )
+    return res
+
+
+@app.get("/api/v1/availability", tags=["Availability"])
+async def api_v1_availability(
+    origin_id: str = Query(..., description="รหัสสถานีต้นทาง (stationId เช่น 1679 = กรุงเทพอภิวัฒน์)"),
+    dest_id: str = Query(..., description="รหัสสถานีปลายทาง (stationId เช่น 74 = เชียงใหม่)"),
+    start_date: str = Query(..., description="วันเริ่มต้น YYYY-MM-DD"),
+    end_date: str = Query(..., description="วันสิ้นสุด YYYY-MM-DD (สูงสุด 7 วันต่อ 1 request)"),
+    coach_class: str = Query("all", description="ชั้นโดยสาร: all, 1, 2, 3"),
+    seat_type: str = Query("all", description="ประเภท: all, 1 (นอน), 2 (นั่ง)"),
+    air_type: str = Query("all", description="ปรับอากาศ: all, 1 (แอร์), 2 (พัดลม)"),
+    min_seats: int = Query(1, ge=1, le=20, description="จำนวนที่นั่งว่างขั้นต่ำ"),
+    train_filter: str = Query("", description="กรองเลขขบวนหรือประเภท เช่น 9, 13, CNR"),
+    _: str = Depends(verify_saas_access),
+) -> Dict[str, Any]:
+    try:
+        dt_start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        dt_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
+
+    if dt_end < dt_start:
+        dt_end = dt_start
+    if (dt_end - dt_start).days > 6:
+        raise HTTPException(
+            status_code=400,
+            detail="Date range per request cannot exceed 7 days. Split into multiple calls for longer ranges.",
+        )
+
+    dates: List[str] = []
+    cur = dt_start
+    while cur <= dt_end:
+        dates.append(cur.strftime("%d/%m/%Y"))
+        cur += timedelta(days=1)
+
+    loop = asyncio.get_running_loop()
+    tasks = [
+        loop.run_in_executor(
+            _executor,
+            scan_single_date_sync,
+            d,
+            origin_id,
+            dest_id,
+            coach_class,
+            seat_type,
+            air_type,
+            min_seats,
+            train_filter,
+        )
+        for d in dates
+    ]
+    days_res = await asyncio.gather(*tasks)
+
+    available_dates = [
+        {
+            "date": d["date"],
+            "matchedTrains": d["matchedCount"],
+            "totalAvailableSeats": sum(
+                t["totalAvailableSeats"] for t in d["trains"]
+            ),
+        }
+        for d in days_res
+        if d["matchedCount"] > 0
+    ]
+
+    return {
+        "query": {
+            "origin_id": origin_id,
+            "dest_id": dest_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "coach_class": coach_class,
+            "seat_type": seat_type,
+            "air_type": air_type,
+            "min_seats": min_seats,
+            "train_filter": train_filter,
+        },
+        "summary": {
+            "scannedDays": len(days_res),
+            "availableDaysCount": len(available_dates),
+            "availableDates": available_dates,
+        },
+        "days": days_res,
+    }
+
+
+# ---------------- Legacy / Streaming Endpoints ----------------
+
+
+@app.get("/api/stations", include_in_schema=False)
+async def get_stations() -> Dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    stations = await loop.run_in_executor(_executor, fetch_stations_sync)
+    return {"stations": stations}
+
+
+@app.get("/api/search-stream", include_in_schema=False)
+async def search_stream(
+    origin_id: str = Query(...),
+    dest_id: str = Query(...),
+    start_date: str = Query(..., description="YYYY-MM-DD"),
+    end_date: str = Query(..., description="YYYY-MM-DD"),
+    coach_class: str = Query("all"),
+    seat_type: str = Query("all"),
+    air_type: str = Query("all"),
+    min_seats: int = Query(1, ge=1, le=20),
+    train_filter: str = Query(""),
+) -> StreamingResponse:
+    dt_start = datetime.strptime(start_date, "%Y-%m-%d").date()
+    dt_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    if dt_end < dt_start:
+        dt_end = dt_start
+    if (dt_end - dt_start).days > 44:
+        dt_end = dt_start + timedelta(days=44)
+
+    dates: List[str] = []
+    cur = dt_start
+    while cur <= dt_end:
+        dates.append(cur.strftime("%d/%m/%Y"))
+        cur += timedelta(days=1)
+
+    async def event_generator():
+        loop = asyncio.get_running_loop()
+        total = len(dates)
+        yield f"data: {json.dumps({'type': 'start', 'total': total, 'dates': dates})}\n\n"
+
+        batch_size = 4
+        completed = 0
+        for i in range(0, total, batch_size):
+            batch = dates[i : i + batch_size]
+            tasks = [
+                loop.run_in_executor(
+                    _executor,
+                    scan_single_date_sync,
+                    d,
+                    origin_id,
+                    dest_id,
+                    coach_class,
+                    seat_type,
+                    air_type,
+                    min_seats,
+                    train_filter,
+                )
+                for d in batch
+            ]
+            results = await asyncio.gather(*tasks)
+            for res in results:
+                completed += 1
+                payload = {
+                    "type": "day",
+                    "completed": completed,
+                    "total": total,
+                    "result": res,
+                }
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        yield f"data: {json.dumps({'type': 'done', 'total': total})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

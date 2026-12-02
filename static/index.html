@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SRT Seat Finder — ค้นหาวันว่างตั๋วรถไฟ รฟท.</title>
+  <meta name="description" content="ระบบค้นหาวันที่มีที่นั่งว่างตามชั้นที่ต้องการของการรถไฟแห่งประเทศไทย (D-Ticket) โดยไม่ต้องกดไล่ดูทีละวัน">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3" width="16" height="14" rx="3"/>
+            <path d="M4 11h16"/>
+            <path d="M12 3v8"/>
+            <path d="m8 19-2 3"/>
+            <path d="m18 22-2-3"/>
+            <circle cx="8.5" cy="14.5" r="1"/>
+            <circle cx="15.5" cy="14.5" r="1"/>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">SRT Seat Finder</span>
+          <span class="brand-sub">ระบบสแกนหาวันว่างตั๋วรถไฟ รฟท. (D-Ticket)</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <nav class="nav-tabs" aria-label="สลับโหมด">
+          <button type="button" class="nav-tab active" data-tab="finder">ค้นหาตั๋วว่าง</button>
+          <button type="button" class="nav-tab" data-tab="api">API SaaS</button>
+        </nav>
+        <a href="https://dticket.railway.co.th/DTicketPublicWeb/home/Home" target="_blank" rel="noopener" class="dticket-link">
+          เปิด D-Ticket ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-layout">
+    <div id="tab-finder">
+    <section class="hero-intro">
+      <h1>หาวันที่มีที่นั่งว่าง ตามชั้นที่อยากนั่ง</h1>
+      <p>เลือกเส้นทาง ช่วงวันที่ และชั้นที่นั่งที่ต้องการ ระบบจะไล่เช็กทุกขบวนทุกวันให้พร้อมกันทันที ไม่ต้องกดเปลี่ยนวันดูเองทีละขบวน</p>
+    </section>
+
+    <section class="search-card" aria-label="ฟอร์มค้นหาตั๋วรถไฟว่าง">
+      <form id="searchForm" autocomplete="off">
+        <!-- Route Row -->
+        <div class="route-row">
+          <div class="field-group station-field">
+            <label for="originInput">สถานีต้นทาง</label>
+            <div class="combobox">
+              <input type="text" id="originInput" placeholder="พิมพ์ชื่อสถานี เช่น กรุงเทพอภิวัฒน์" required>
+              <input type="hidden" id="originId">
+              <div class="dropdown-list" id="originDropdown"></div>
+            </div>
+            <div class="quick-chips" data-target="origin">
+              <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+              <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+              <button type="button" class="chip" data-name="ชุมทางหาดใหญ่">หาดใหญ่</button>
+              <button type="button" class="chip" data-name="อุบลราชธานี">อุบลฯ</button>
+            </div>
+          </div>
+
+          <button type="button" id="swapBtn" class="swap-btn" title="สลับต้นทาง-ปลายทาง" aria-label="สลับต้นทาง-ปลายทาง">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 16V4m0 0L3 8m4-4 4 4"/>
+              <path d="M17 8v12m0 0 4-4m-4 4-4-4"/>
+            </svg>
+          </button>
+
+          <div class="field-group station-field">
+            <label for="destInput">สถานีปลายทาง</label>
+            <div class="combobox">
+              <input type="text" id="destInput" placeholder="พิมพ์ชื่อสถานี เช่น เชียงใหม่" required>
+              <input type="hidden" id="destId">
+              <div class="dropdown-list" id="destDropdown"></div>
+            </div>
+            <div class="quick-chips" data-target="dest">
+              <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+              <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+              <button type="button" class="chip" data-name="สุราษฎร์ธานี">สุราษฎร์ฯ</button>
+              <button type="button" class="chip" data-name="หนองคาย">หนองคาย</button>
+              <button type="button" class="chip" data-name="หัวหิน">หัวหิน</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Date Range Row -->
+        <div class="date-row">
+          <div class="field-group">
+            <label for="startDate">ตั้งแต่วันที่</label>
+            <input type="date" id="startDate" required>
+          </div>
+          <div class="field-group">
+            <label for="endDate">ถึงวันที่</label>
+            <input type="date" id="endDate" required>
+          </div>
+          <div class="field-group presets-group">
+            <label>เลือกช่วงเร็ว</label>
+            <div class="preset-buttons">
+              <button type="button" class="preset-btn" data-days="7">7 วัน</button>
+              <button type="button" class="preset-btn active" data-days="14">14 วัน</button>
+              <button type="button" class="preset-btn" data-days="30">30 วัน</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filters Row -->
+        <div class="filters-grid">
+          <div class="field-group">
+            <label>ชั้นโดยสาร</label>
+            <div class="pill-group" id="classGroup">
+              <button type="button" class="pill active" data-val="all">ทั้งหมด</button>
+              <button type="button" class="pill" data-val="1">ชั้น 1</button>
+              <button type="button" class="pill" data-val="2">ชั้น 2</button>
+              <button type="button" class="pill" data-val="3">ชั้น 3</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>ประเภทที่นั่ง</label>
+            <div class="pill-group" id="seatTypeGroup">
+              <button type="button" class="pill active" data-val="all">ทั้งหมด</button>
+              <button type="button" class="pill" data-val="1">นอน</button>
+              <button type="button" class="pill" data-val="2">นั่ง</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label>ระบบปรับอากาศ</label>
+            <div class="pill-group" id="airTypeGroup">
+              <button type="button" class="pill active" data-val="all">ทั้งหมด</button>
+              <button type="button" class="pill" data-val="1">ปรับอากาศ</button>
+              <button type="button" class="pill" data-val="2">พัดลม</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="minSeats">จำนวนที่นั่งขั้นต่ำ</label>
+            <select id="minSeats">
+              <option value="1" selected>อย่างน้อย 1 ที่นั่ง</option>
+              <option value="2">อย่างน้อย 2 ที่นั่ง</option>
+              <option value="3">อย่างน้อย 3 ที่นั่ง</option>
+              <option value="4">อย่างน้อย 4 ที่นั่ง</option>
+              <option value="5">อย่างน้อย 5 ที่นั่ง</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="trainFilter">กรองขบวนรถ (ไม่บังคับ)</label>
+            <input type="text" id="trainFilter" placeholder="เช่น 9, 13 หรือ CNR">
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button type="submit" id="searchBtn" class="btn-primary">
+            <span class="btn-text">สแกนหาวันว่าง</span>
+          </button>
+          <button type="button" id="stopBtn" class="btn-secondary hidden">หยุดค้นหา</button>
+          <span class="status-hint" id="stationStatus">กำลังโหลดรายชื่อสถานี...</span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Results Section -->
+    <section id="resultsSection" class="results-section hidden">
+      <div class="progress-panel">
+        <div class="progress-header">
+          <div id="progressText" class="progress-text">กำลังเตรียมสแกน...</div>
+          <div class="progress-controls">
+            <label class="toggle-only-avail">
+              <input type="checkbox" id="onlyAvailToggle" checked>
+              <span>แสดงเฉพาะวันที่มีที่นั่งว่าง</span>
+            </label>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="progressBar" class="progress-bar"></div>
+        </div>
+      </div>
+
+      <!-- Date Strip Summary -->
+      <div id="dateStrip" class="date-strip" aria-label="สรุปสถานะรายวัน"></div>
+
+      <!-- Detailed Day Cards -->
+      <div id="dayResults" class="day-results"></div>
+    </section>
+    </div>
+
+    <!-- SaaS API Portal Tab -->
+    <div id="tab-api" class="hidden">
+      <section class="hero-intro">
+        <h1>SRT Seat Finder REST API (SaaS)</h1>
+        <p>เชื่อมต่อข้อมูลที่นั่งว่างของการรถไฟฯ เข้ากับ LINE Bot, n8n, แอปมือถือ หรือระบบจองของคุณได้ทันที รองรับ CORS, Rate Limit และ API Key</p>
+      </section>
+
+      <div class="api-grid">
+        <div class="api-card">
+          <div class="api-card-head">
+            <h2>1. Endpoints หลัก</h2>
+            <a href="/docs" target="_blank" rel="noopener" class="book-btn">เปิด Swagger Docs (/docs) ↗</a>
+          </div>
+          <div class="endpoint-list">
+            <div class="endpoint-item">
+              <span class="method-badge">GET</span>
+              <code>/api/v1/stations</code>
+              <span class="endpoint-desc">ดึง/ค้นหารายชื่อสถานีรถไฟทั้งหมด 752 สถานี (รองรับ <code>?q=เชียงใหม่</code>)</span>
+            </div>
+            <div class="endpoint-item">
+              <span class="method-badge">GET</span>
+              <code>/api/v1/availability</code>
+              <span class="endpoint-desc">สแกนวันที่มีที่นั่งว่างช่วงวันที่ (สูงสุด 7 วัน/ครั้ง) พร้อมกรองชั้น-ประเภท-จำนวนที่นั่ง</span>
+            </div>
+            <div class="endpoint-item">
+              <span class="method-badge">GET</span>
+              <code>/api/v1/trains</code>
+              <span class="endpoint-desc">ดูทุกขบวนและทุกตู้โดยสารของวันนั้นๆ (<code>?origin_id=...&dest_id=...&date=YYYY-MM-DD</code>)</span>
+            </div>
+            <div class="endpoint-item">
+              <span class="method-badge">GET</span>
+              <code>/api/v1/health</code>
+              <span class="endpoint-desc">ตรวจสอบสถานะระบบ, การตั้งค่า API Key และ Rate Limit</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="api-card">
+          <div class="api-card-head">
+            <h2>2. ตัวอย่างการเรียกใช้งาน (cURL)</h2>
+            <button type="button" id="copyCurlBtn" class="chip">คัดลอก</button>
+          </div>
+          <pre class="code-block" id="curlSnippet"></pre>
+          <p class="api-note">
+            <strong>โหมด SaaS API Key:</strong> ตั้งค่า Environment Variable บน Vercel ชื่อ
+            <code>SAAS_REQUIRE_KEY=true</code> และ <code>SAAS_API_KEYS=sk_live_key1,sk_live_key2</code>
+            เพื่อเปิดระบบบังคับใช้ <code>X-API-Key</code> และปรับ <code>SAAS_RATE_LIMIT_PER_MIN</code> (ค่าเริ่มต้น 60 ครั้ง/นาที)
+          </p>
+        </div>
+
+        <div class="api-card api-card-full">
+          <div class="api-card-head">
+            <h2>3. ทดลองยิง API สด (Live Playground)</h2>
+            <button type="button" id="testApiBtn" class="btn-primary">ทดสอบเรียก /api/v1/availability</button>
+          </div>
+          <pre class="code-block" id="apiTestOutput">กดปุ่ม "ทดสอบเรียก /api/v1/availability" เพื่อดูผลลัพธ์ JSON จริง...</pre>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
