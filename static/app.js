@@ -521,8 +521,8 @@ async function loadDonateQr(amount) {
     document.getElementById("donateNameLabel").textContent = data.name || "";
     document.getElementById("donateIdLabel").textContent =
       amount && amount > 0
-        ? `PromptPay: ${data.promptpayId} • ยอด ฿${Number(amount).toLocaleString()}`
-        : `PromptPay: ${data.promptpayId} • ระบุยอดเองในแอปธนาคาร`;
+        ? `สแกนด้วยแอปธนาคาร • ยอด ฿${Number(amount).toLocaleString()}`
+        : `สแกนด้วยแอปธนาคาร • ระบุยอดเองได้`;
 
     if (window.QRCode) {
       await QRCode.toCanvas(document.getElementById("donateQrCanvas"), data.payload, {

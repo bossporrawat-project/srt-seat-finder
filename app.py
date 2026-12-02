@@ -392,7 +392,6 @@ async def api_v1_donate_qr(
     return {
         "configured": configured,
         "name": DONATE_NAME,
-        "promptpayId": DONATE_PROMPTPAY_ID if configured else "",
         "amount": amount,
         "payload": payload,
         "bmcUrl": DONATE_BMC_URL,
