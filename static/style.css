@@ -1016,3 +1016,403 @@ code {
   margin: 0 auto;
   display: block;
 }
+
+/* Timetable Tab */
+.tt-controls-row {
+  display: grid;
+  grid-template-columns: 200px 1fr auto;
+  gap: 14px;
+  align-items: end;
+  padding-top: 16px;
+  border-top: 1px solid #f0ece4;
+}
+
+.tt-btn-wrap {
+  align-self: end;
+}
+
+.tt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tt-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tt-card-top {
+  display: grid;
+  grid-template-columns: 220px 1fr auto;
+  gap: 18px;
+  align-items: center;
+}
+
+.tt-train-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--navy);
+}
+
+.tt-type-tag {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #1e40af;
+}
+
+.tt-timeline {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tt-time-col {
+  text-align: center;
+  min-width: 68px;
+}
+
+.tt-time-big {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--navy);
+  line-height: 1.1;
+}
+
+.tt-time-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.tt-track {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-duration {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tt-line {
+  width: 100%;
+  height: 3px;
+  background: linear-gradient(90deg, var(--navy), var(--crimson));
+  border-radius: 999px;
+  position: relative;
+}
+
+.tt-line::before,
+.tt-line::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.tt-line::before {
+  left: 0;
+  background: var(--navy);
+}
+
+.tt-line::after {
+  right: 0;
+  background: var(--crimson);
+}
+
+.tt-price-col {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.tt-price-range {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.tt-coaches-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed #e5e0d5;
+}
+
+.tt-coach-pill {
+  font-size: 0.78rem;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #faf9f6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-coach-pill.has-seat {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+  color: #065f46;
+}
+
+.tt-coach-pill.no-seat {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+/* Live Tracking & Animated Map */
+.tracking-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tracking-head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tracking-layout {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.map-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.map-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.dot-train {
+  background: #0284c7;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.25);
+}
+
+.dot-alert {
+  background: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.28);
+}
+
+.railway-map {
+  width: 100%;
+  height: 540px;
+  z-index: 1;
+}
+
+.tracking-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.zone-list,
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.zone-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #faf9f6;
+  border: 1px solid #ece8df;
+  font-size: 0.85rem;
+}
+
+.zone-badge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.zone-ok {
+  background: var(--emerald-bg);
+  color: var(--emerald);
+  border: 1px solid var(--emerald-border);
+}
+
+.zone-warn {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px solid #fcd34d;
+}
+
+.zone-danger {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.alert-item {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.alert-item:hover {
+  transform: translateX(2px);
+}
+
+.alert-item-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: #991b1b;
+}
+
+.alert-item-sub {
+  font-size: 0.78rem;
+  color: #7f1d1d;
+  margin-top: 2px;
+}
+
+/* Animated Map Markers */
+.alert-marker-wrap {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+
+.alert-pulse-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(220, 38, 38, 0.45);
+  animation: alertPulse 1.5s infinite ease-out;
+}
+
+.alert-core {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  animation: alertBounce 1.4s infinite ease-in-out;
+}
+
+.train-marker-wrap {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #0284c7;
+  color: #fff;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.45);
+}
+
+@keyframes alertPulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes alertBounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (max-width: 860px) {
+  .tt-controls-row,
+  .tt-card-top,
+  .tracking-layout {
+    grid-template-columns: 1fr;
+  }
+  .tt-price-col {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .railway-map {
+    height: 400px;
+  }
+}

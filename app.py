@@ -455,6 +455,160 @@ async def api_v1_donate_qr_png(
     )
 
 
+STATION_COORDS: Dict[str, List[float]] = {
+    "กรุงเทพอภิวัฒน์": [13.8037, 100.5403],
+    "กรุงเทพ": [13.7393, 100.5170],
+    "บางซื่อ": [13.8027, 100.5396],
+    "ดอนเมือง": [13.9144, 100.5983],
+    "รังสิต": [13.9875, 100.6016],
+    "อยุธยา": [14.3574, 100.5836],
+    "ลพบุรี": [14.7988, 100.6137],
+    "นครสวรรค์": [15.6897, 100.1355],
+    "พิษณุโลก": [16.8172, 100.2643],
+    "อุตรดิตถ์": [17.6203, 100.0987],
+    "ศิลาอาสน์": [17.6431, 100.1072],
+    "เด่นชัย": [17.9818, 100.0566],
+    "ลำปาง": [18.2818, 99.4716],
+    "ลำพูน": [18.5774, 99.0191],
+    "เชียงใหม่": [18.7834, 99.0173],
+    "สระบุรี": [14.5289, 100.9102],
+    "แก่งคอย": [14.5877, 100.9949],
+    "ปากช่อง": [14.7082, 101.4106],
+    "นครราชสีมา": [14.9712, 102.0785],
+    "ชุมทางถนนจิระ": [14.9729, 102.1112],
+    "บัวใหญ่": [15.5861, 102.4264],
+    "ขอนแก่น": [16.4316, 102.8287],
+    "อุดรธานี": [17.4063, 102.8012],
+    "หนองคาย": [17.8686, 102.7289],
+    "บุรีรัมย์": [14.9977, 103.1038],
+    "สุรินทร์": [14.8837, 103.4939],
+    "ศรีสะเกษ": [15.1149, 104.3292],
+    "อุบลราชธานี": [15.1972, 104.8594],
+    "หัวหมาก": [13.7383, 100.6454],
+    "ลาดกระบัง": [13.7282, 100.7478],
+    "ฉะเชิงเทรา": [13.6887, 101.0632],
+    "ปราจีนบุรี": [14.0574, 101.3688],
+    "อรัญประเทศ": [13.6929, 102.4998],
+    "ชลบุรี": [13.3611, 101.0067],
+    "พัทยา": [12.9422, 100.9096],
+    "บ้านพลูตาหลวง": [12.7126, 100.9602],
+    "ศาลายา": [13.8027, 100.3237],
+    "นครปฐม": [13.8229, 100.0623],
+    "ราชบุรี": [13.5364, 99.8213],
+    "เพชรบุรี": [13.1126, 99.9403],
+    "ชะอำ": [12.7995, 99.9669],
+    "ห้วยทรายใต้": [12.6626, 99.9547],
+    "หัวหิน": [12.5673, 99.9547],
+    "ปราณบุรี": [12.3853, 99.9143],
+    "กุยบุรี": [12.0837, 99.8532],
+    "ประจวบคีรีขันธ์": [11.8105, 99.7945],
+    "ชุมพร": [10.4966, 99.1802],
+    "สุราษฎร์ธานี": [9.1235, 99.2336],
+    "ทุ่งสง": [8.1636, 99.6798],
+    "นครศรีธรรมราช": [8.4296, 99.9562],
+    "พัทลุง": [7.6164, 100.0728],
+    "หาดใหญ่": [7.0049, 100.4682],
+    "ยะลา": [6.5416, 101.2804],
+    "สุไหงโก-ลก": [6.0294, 101.9652],
+    "ปาดังเบซาร์": [6.6639, 100.3228],
+    "กาญจนบุรี": [14.0342, 99.5326],
+}
+
+LINE_FALLBACK_COORDS: Dict[str, List[float]] = {
+    "สายเหนือ": [16.8172, 100.2643],
+    "สายตะวันออกเฉียงเหนือ": [15.5861, 102.4264],
+    "สายอีสาน": [15.5861, 102.4264],
+    "สายตะวันออก": [13.6887, 101.0632],
+    "สายใต้": [10.4966, 99.1802],
+    "กรุงเทพ": [13.8037, 100.5403],
+}
+
+
+def _find_coords(station_name: Optional[str], line_name: Optional[str]) -> List[float]:
+    if station_name:
+        for k, coords in STATION_COORDS.items():
+            if k in station_name or station_name in k:
+                return coords
+    if line_name:
+        for k, coords in LINE_FALLBACK_COORDS.items():
+            if k in line_name:
+                return coords
+    return [13.8037, 100.5403]
+
+
+def fetch_tts_network_sync() -> Dict[str, Any]:
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
+        "Referer": "https://ttsview.railway.co.th/v3/",
+    }
+    net_req = urllib.request.Request(
+        "https://ttsview.railway.co.th/ttsAPI/public/network-status", headers=headers
+    )
+    sum_req = urllib.request.Request(
+        "https://ttsview.railway.co.th/ttsAPI/public/service-summary", headers=headers
+    )
+    with urllib.request.urlopen(net_req, timeout=10) as r1:
+        network = json.loads(r1.read().decode("utf-8"))
+    with urllib.request.urlopen(sum_req, timeout=10) as r2:
+        summary = json.loads(r2.read().decode("utf-8"))
+
+    alerts: List[Dict[str, Any]] = []
+    for inc in summary.get("incidents") or []:
+        st = inc.get("station_name") or inc.get("section_from_name") or ""
+        ln = inc.get("line_name") or ""
+        alerts.append(
+            {
+                "kind": "incident",
+                "title": inc.get("type_name") or "เหตุขัดข้อง",
+                "station": st or ln or "ไม่ระบุจุด",
+                "line": ln,
+                "reason": inc.get("reason") or inc.get("description") or "",
+                "start": inc.get("start_datetime") or "",
+                "coords": _find_coords(st, ln),
+            }
+        )
+
+    for res in (summary.get("restrictions") or {}).get("active") or []:
+        st = res.get("station_name") or ""
+        sec_from = res.get("section_from_name") or ""
+        sec_to = res.get("section_to_name") or ""
+        loc_label = st or (f"{sec_from} – {sec_to}" if sec_from else "ไม่ระบุช่วง")
+        ln = res.get("line_name") or ""
+        alerts.append(
+            {
+                "kind": res.get("restriction_code") or "restriction",
+                "title": res.get("type_name") or "ข้อจำกัดการเดินรถ",
+                "station": loc_label,
+                "line": ln,
+                "reason": res.get("reason") or "",
+                "start": res.get("start_datetime") or "",
+                "blocksTrain": bool(res.get("blocks_train")),
+                "coords": _find_coords(st or sec_from, ln),
+            }
+        )
+
+    return {
+        "generatedAt": network.get("generated_at") or summary.get("generated_at"),
+        "zones": network.get("zones") or [],
+        "alerts": alerts,
+    }
+
+
+@app.get("/api/v1/tracking/network", tags=["Tracking"])
+async def api_v1_tracking_network(
+    _: str = Depends(verify_saas_access),
+) -> Dict[str, Any]:
+    loop = asyncio.get_running_loop()
+    try:
+        return await loop.run_in_executor(_executor, fetch_tts_network_sync)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Unable to fetch SRT TTS network status: {exc}",
+        )
+
+
 @app.get("/api/v1/stations", tags=["Stations"])
 async def api_v1_stations(
     q: Optional[str] = Query(default=None, description="ค้นหาชื่อสถานี (ไทย/อังกฤษ) หรือรหัส"),

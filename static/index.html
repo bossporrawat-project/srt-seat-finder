@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -33,6 +34,8 @@
       <div class="topbar-actions">
         <nav class="nav-tabs" aria-label="สลับโหมด">
           <button type="button" class="nav-tab active" data-tab="finder">ค้นหาตั๋วว่าง</button>
+          <button type="button" class="nav-tab" data-tab="timetable">ตารางเดินรถ</button>
+          <button type="button" class="nav-tab" data-tab="tracking">ติดตามรถไฟ</button>
           <button type="button" class="nav-tab" data-tab="api">API SaaS</button>
         </nav>
         <button type="button" id="openDonateBtn" class="donate-btn">☕ สนับสนุน</button>
@@ -195,6 +198,124 @@
     </section>
     </div>
 
+    <!-- Timetable Tab -->
+    <div id="tab-timetable" class="hidden">
+      <section class="hero-intro">
+        <h1>ตารางเดินรถไฟ &amp; ระยะเวลาเดินทาง</h1>
+        <p>ดูตารางเวลาออก–ถึง ระยะเวลาเดินทาง ชั้นโดยสาร และราคาตั๋วทุกขบวนในเส้นทางที่ต้องการแบบอ่านง่าย</p>
+      </section>
+
+      <section class="search-card">
+        <form id="timetableForm" autocomplete="off">
+          <div class="route-row">
+            <div class="field-group station-field">
+              <label for="ttOriginInput">สถานีต้นทาง</label>
+              <div class="combobox">
+                <input type="text" id="ttOriginInput" placeholder="พิมพ์ชื่อสถานี เช่น กรุงเทพอภิวัฒน์" required>
+                <input type="hidden" id="ttOriginId">
+                <div class="dropdown-list" id="ttOriginDropdown"></div>
+              </div>
+              <div class="quick-chips" data-tt-target="origin">
+                <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+                <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+                <button type="button" class="chip" data-name="ชุมทางหาดใหญ่">หาดใหญ่</button>
+                <button type="button" class="chip" data-name="อุบลราชธานี">อุบลฯ</button>
+              </div>
+            </div>
+
+            <button type="button" id="ttSwapBtn" class="swap-btn" title="สลับต้นทาง-ปลายทาง" aria-label="สลับต้นทาง-ปลายทาง">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 16V4m0 0L3 8m4-4 4 4"/>
+                <path d="M17 8v12m0 0 4-4m-4 4-4-4"/>
+              </svg>
+            </button>
+
+            <div class="field-group station-field">
+              <label for="ttDestInput">สถานีปลายทาง</label>
+              <div class="combobox">
+                <input type="text" id="ttDestInput" placeholder="พิมพ์ชื่อสถานี เช่น เชียงใหม่" required>
+                <input type="hidden" id="ttDestId">
+                <div class="dropdown-list" id="ttDestDropdown"></div>
+              </div>
+              <div class="quick-chips" data-tt-target="dest">
+                <button type="button" class="chip" data-name="เชียงใหม่">เชียงใหม่</button>
+                <button type="button" class="chip" data-name="สถานีกลางกรุงเทพอภิวัฒน์">กรุงเทพอภิวัฒน์</button>
+                <button type="button" class="chip" data-name="สุราษฎร์ธานี">สุราษฎร์ฯ</button>
+                <button type="button" class="chip" data-name="หนองคาย">หนองคาย</button>
+                <button type="button" class="chip" data-name="หัวหิน">หัวหิน</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tt-controls-row">
+            <div class="field-group">
+              <label for="ttDate">วันที่เดินทาง</label>
+              <input type="date" id="ttDate" required>
+            </div>
+            <div class="field-group">
+              <label>ช่วงเวลาออกเดินทาง</label>
+              <div class="pill-group" id="ttPeriodGroup">
+                <button type="button" class="pill active" data-val="all">ทั้งวัน</button>
+                <button type="button" class="pill" data-val="morning">เช้า (05–11)</button>
+                <button type="button" class="pill" data-val="afternoon">บ่าย (12–17)</button>
+                <button type="button" class="pill" data-val="night">ค่ำ–ดึก (18–04)</button>
+              </div>
+            </div>
+            <div class="field-group tt-btn-wrap">
+              <button type="submit" id="ttSearchBtn" class="btn-primary">ดูตารางเดินรถ</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <section id="ttResultsSection" class="results-section hidden">
+        <div id="ttSummaryBar" class="progress-panel"></div>
+        <div id="ttResultsList" class="tt-list"></div>
+      </section>
+    </div>
+
+    <!-- Live Train & Incident Map Tab -->
+    <div id="tab-tracking" class="hidden">
+      <section class="hero-intro tracking-head">
+        <div>
+          <h1>ติดตามสถานะเดินรถ &amp; แผนที่จุดเกิดเหตุ</h1>
+          <p>ดึงสถานะเครือข่ายรถไฟ รฟท. แบบเรียลไทม์ พร้อมแอนิเมชันขบวนรถและจุดแจ้งเตือนปิดทาง/เหตุขัดข้องบนแผนที่ประเทศไทย</p>
+        </div>
+        <div class="tracking-head-actions">
+          <button type="button" id="refreshTrackingBtn" class="btn-primary">รีเฟรชข้อมูลสด</button>
+          <a href="https://ttsview.railway.co.th/v3" target="_blank" rel="noopener" class="book-btn">ดูพิกัด GPS รายขบวนบน TTS View ↗</a>
+        </div>
+      </section>
+
+      <div class="tracking-layout">
+        <div class="map-card">
+          <div class="map-legend">
+            <span class="legend-item"><span class="dot dot-train"></span> ขบวนรถกำลังเดินรถ (จำลอง)</span>
+            <span class="legend-item"><span class="dot dot-alert"></span> จุดเกิดเหตุ / ปิดทาง (กระพริบ)</span>
+            <span class="legend-item" id="trackingUpdatedAt">กำลังโหลดข้อมูล...</span>
+          </div>
+          <div id="railwayMap" class="railway-map"></div>
+        </div>
+
+        <div class="tracking-sidebar">
+          <div class="api-card">
+            <div class="api-card-head">
+              <h2>สถานะรายสาย</h2>
+            </div>
+            <div id="zoneStatusList" class="zone-list">กำลังโหลด...</div>
+          </div>
+
+          <div class="api-card">
+            <div class="api-card-head">
+              <h2>จุดเกิดเหตุ / ปิดทางปัจจุบัน</h2>
+              <span id="alertCountBadge" class="badge-full">0 จุด</span>
+            </div>
+            <div id="alertList" class="alert-list">กำลังโหลด...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- SaaS API Portal Tab -->
     <div id="tab-api" class="hidden">
       <section class="hero-intro">
@@ -301,6 +422,7 @@
     </div>
   </div>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

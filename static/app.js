@@ -128,9 +128,15 @@ function selectStationByName(target, name) {
   if (target === "origin") {
     document.getElementById("originInput").value = found.nameTh;
     document.getElementById("originId").value = found.id;
-  } else {
+  } else if (target === "dest") {
     document.getElementById("destInput").value = found.nameTh;
     document.getElementById("destId").value = found.id;
+  } else if (target === "tt-origin") {
+    document.getElementById("ttOriginInput").value = found.nameTh;
+    document.getElementById("ttOriginId").value = found.id;
+  } else if (target === "tt-dest") {
+    document.getElementById("ttDestInput").value = found.nameTh;
+    document.getElementById("ttDestId").value = found.id;
   }
 }
 
@@ -143,6 +149,8 @@ async function loadStations() {
     statusEl.textContent = `พร้อมใช้งาน (โหลดข้อมูล ${stations.length} สถานีจากการรถไฟฯ แล้ว)`;
     selectStationByName("origin", "สถานีกลางกรุงเทพอภิวัฒน์");
     selectStationByName("dest", "เชียงใหม่");
+    selectStationByName("tt-origin", "สถานีกลางกรุงเทพอภิวัฒน์");
+    selectStationByName("tt-dest", "เชียงใหม่");
   } catch (err) {
     statusEl.textContent = "ไม่สามารถโหลดรายชื่อสถานีได้ กรุณารีเฟรชหน้าเว็บ";
   }
@@ -444,16 +452,25 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".nav-tab").forEach((t) => t.classList.remove("active"));
       tab.classList.add("active");
       const target = tab.dataset.tab;
-      document.getElementById("tab-finder").classList.toggle("hidden", target !== "finder");
-      document.getElementById("tab-api").classList.toggle("hidden", target !== "api");
+      ["finder", "timetable", "tracking", "api"].forEach((id) => {
+        const el = document.getElementById(`tab-${id}`);
+        if (el) el.classList.toggle("hidden", target !== id);
+      });
+      if (target === "tracking") {
+        initTrackingTab();
+      }
     });
   });
 
-  // Quick station chips
+  // Quick station chips (finder + timetable)
   document.querySelectorAll(".quick-chips .chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      const target = chip.closest(".quick-chips").dataset.target;
-      selectStationByName(target, chip.dataset.name);
+      const box = chip.closest(".quick-chips");
+      if (box.dataset.target) {
+        selectStationByName(box.dataset.target, chip.dataset.name);
+      } else if (box.dataset.ttTarget) {
+        selectStationByName(`tt-${box.dataset.ttTarget}`, chip.dataset.name);
+      }
     });
   });
 
@@ -584,4 +601,409 @@ document.addEventListener("keydown", (e) => {
   ) {
     e.preventDefault();
   }
+});
+
+// ---------------- Timetable Module ----------------
+let ttTrainsCache = [];
+
+function calcDurationText(depTime, arrTime) {
+  if (!depTime || !arrTime) return "";
+  const [dh, dm] = depTime.split(":").map(Number);
+  const [ah, am] = arrTime.split(":").map(Number);
+  if (Number.isNaN(dh) || Number.isNaN(ah)) return "";
+  let mins = ah * 60 + am - (dh * 60 + dm);
+  if (mins <= 0) mins += 24 * 60;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h} ชม. ${m} นาที`;
+}
+
+function matchTimePeriod(depTime, period) {
+  if (period === "all" || !depTime) return true;
+  const hour = Number(depTime.split(":")[0]);
+  if (period === "morning") return hour >= 5 && hour < 12;
+  if (period === "afternoon") return hour >= 12 && hour < 18;
+  if (period === "night") return hour >= 18 || hour < 5;
+  return true;
+}
+
+function renderTimetableList() {
+  const listEl = document.getElementById("ttResultsList");
+  const period = getActivePillValue("ttPeriodGroup");
+  const filtered = ttTrainsCache.filter((t) => matchTimePeriod(t.departureTime, period));
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">ไม่พบขบวนรถในช่วงเวลาที่เลือก</div>`;
+    return;
+  }
+
+  const originName = document.getElementById("ttOriginInput").value || "ต้นทาง";
+  const destName = document.getElementById("ttDestInput").value || "ปลายทาง";
+
+  listEl.innerHTML = filtered
+    .map((t) => {
+      const prices = [];
+      (t.coaches || []).forEach((c) => {
+        if (c.minPrice != null) prices.push(c.minPrice);
+        if (c.maxPrice != null) prices.push(c.maxPrice);
+      });
+      const priceRange =
+        prices.length > 0
+          ? Math.min(...prices) === Math.max(...prices)
+            ? `฿${Math.min(...prices).toLocaleString()}`
+            : `฿${Math.min(...prices).toLocaleString()} – ฿${Math.max(...prices).toLocaleString()}`
+          : "ดูราคาหน้าจอง";
+
+      const totalAvail = t.totalAvailableSeats || 0;
+      const coachesHtml = (t.coaches || [])
+        .map((c) => {
+          const has = c.availableSeatCount > 0;
+          return `<span class="tt-coach-pill ${has ? "has-seat" : "no-seat"}">
+            ${escapeHtml(c.coachClassDescTh)} ${escapeHtml(c.coachSeatTypeTh)} (${escapeHtml(c.coachAirTypeTh)})
+            <strong>${has ? `ว่าง ${c.availableSeatCount}` : "เต็ม"}</strong>
+          </span>`;
+        })
+        .join("");
+
+      return `
+        <article class="tt-card">
+          <div class="tt-card-top">
+            <div>
+              <div class="tt-train-badge">🚆 ขบวน ${escapeHtml(t.trainNo)}</div>
+              <span class="tt-type-tag">${escapeHtml(t.trainTypeNameTh)}</span>
+            </div>
+
+            <div class="tt-timeline">
+              <div class="tt-time-col">
+                <div class="tt-time-big">${escapeHtml(t.departureTime)}</div>
+                <div class="tt-time-sub">${escapeHtml(originName)}</div>
+              </div>
+              <div class="tt-track">
+                <span class="tt-duration">${calcDurationText(t.departureTime, t.arrivalTime)}</span>
+                <div class="tt-line"></div>
+              </div>
+              <div class="tt-time-col">
+                <div class="tt-time-big">${escapeHtml(t.arrivalTime)}</div>
+                <div class="tt-time-sub">${escapeHtml(destName)}</div>
+              </div>
+            </div>
+
+            <div class="tt-price-col">
+              <div class="tt-price-range">${priceRange}</div>
+              <span class="${totalAvail > 0 ? "badge-avail" : "badge-full"}">
+                ${totalAvail > 0 ? `ว่างรวม ${totalAvail} ที่` : "เต็มทุกตู้"}
+              </span>
+              <button type="button" class="book-btn js-check-train-days" data-train="${escapeHtml(t.trainNo)}">
+                เช็กวันว่างขบวนนี้ →
+              </button>
+            </div>
+          </div>
+          <div class="tt-coaches-row">${coachesHtml}</div>
+        </article>
+      `;
+    })
+    .join("");
+
+  listEl.querySelectorAll(".js-check-train-days").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("originInput").value = document.getElementById("ttOriginInput").value;
+      document.getElementById("originId").value = document.getElementById("ttOriginId").value;
+      document.getElementById("destInput").value = document.getElementById("ttDestInput").value;
+      document.getElementById("destId").value = document.getElementById("ttDestId").value;
+      document.getElementById("trainFilter").value = btn.dataset.train;
+      document.querySelector('.nav-tab[data-tab="finder"]').click();
+      document.getElementById("searchForm").dispatchEvent(new Event("submit"));
+    });
+  });
+}
+
+async function fetchTimetable(e) {
+  e.preventDefault();
+  const originId = document.getElementById("ttOriginId").value;
+  const destId = document.getElementById("ttDestId").value;
+  const dateVal = document.getElementById("ttDate").value;
+
+  if (!originId || !destId) {
+    alert("กรุณาเลือกสถานีต้นทางและปลายทางจากรายการ");
+    return;
+  }
+
+  const sec = document.getElementById("ttResultsSection");
+  const sumBar = document.getElementById("ttSummaryBar");
+  const listEl = document.getElementById("ttResultsList");
+  sec.classList.remove("hidden");
+  sumBar.innerHTML = `<div class="progress-text">กำลังดึงตารางเดินรถจาก D-Ticket...</div>`;
+  listEl.innerHTML = "";
+
+  try {
+    const params = new URLSearchParams({
+      origin_id: originId,
+      dest_id: destId,
+      date: dateVal,
+    });
+    const res = await fetch(`/api/v1/trains?${params.toString()}`);
+    const data = await res.json();
+    ttTrainsCache = data.trains || [];
+    sumBar.innerHTML = `<div class="progress-text">พบทั้งหมด ${ttTrainsCache.length} ขบวน ในวันที่ ${escapeHtml(data.date || dateVal)}</div>`;
+    renderTimetableList();
+  } catch (err) {
+    sumBar.innerHTML = `<div class="progress-text">ไม่สามารถดึงตารางเดินรถได้: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const ttDate = document.getElementById("ttDate");
+  if (ttDate) ttDate.value = toYMD(new Date());
+  setupCombobox("ttOriginInput", "ttOriginId", "ttOriginDropdown");
+  setupCombobox("ttDestInput", "ttDestId", "ttDestDropdown");
+
+  const ttSwap = document.getElementById("ttSwapBtn");
+  if (ttSwap) {
+    ttSwap.addEventListener("click", () => {
+      const oIn = document.getElementById("ttOriginInput");
+      const oId = document.getElementById("ttOriginId");
+      const dIn = document.getElementById("ttDestInput");
+      const dId = document.getElementById("ttDestId");
+      [oIn.value, dIn.value] = [dIn.value, oIn.value];
+      [oId.value, dId.value] = [dId.value, oId.value];
+    });
+  }
+
+  const ttForm = document.getElementById("timetableForm");
+  if (ttForm) ttForm.addEventListener("submit", fetchTimetable);
+
+  const ttPeriod = document.getElementById("ttPeriodGroup");
+  if (ttPeriod) {
+    ttPeriod.addEventListener("click", () => {
+      if (ttTrainsCache.length > 0) renderTimetableList();
+    });
+  }
+});
+
+// ---------------- Live Railway Map & Incident Tracker ----------------
+let railwayMap = null;
+let alertLayerGroup = null;
+let trainAnimTimer = null;
+let trainMarkers = [];
+
+const RAIL_CORRIDORS = [
+  {
+    name: "สายเหนือ (North)",
+    color: "#1d4ed8",
+    points: [
+      [13.8037, 100.5403],
+      [14.3574, 100.5836],
+      [15.6897, 100.1355],
+      [16.8172, 100.2643],
+      [17.6203, 100.0987],
+      [18.2818, 99.4716],
+      [18.7834, 99.0173],
+    ],
+  },
+  {
+    name: "สายอีสาน-หนองคาย",
+    color: "#059669",
+    points: [
+      [13.8037, 100.5403],
+      [14.5289, 100.9102],
+      [14.9712, 102.0785],
+      [15.5861, 102.4264],
+      [16.4316, 102.8287],
+      [17.4063, 102.8012],
+      [17.8686, 102.7289],
+    ],
+  },
+  {
+    name: "สายอีสาน-อุบลฯ",
+    color: "#0d9488",
+    points: [
+      [14.9712, 102.0785],
+      [14.9977, 103.1038],
+      [14.8837, 103.4939],
+      [15.1149, 104.3292],
+      [15.1972, 104.8594],
+    ],
+  },
+  {
+    name: "สายตะวันออก",
+    color: "#d97706",
+    points: [
+      [13.7393, 100.517],
+      [13.6887, 101.0632],
+      [14.0574, 101.3688],
+      [13.6929, 102.4998],
+    ],
+  },
+  {
+    name: "สายใต้ (South)",
+    color: "#b91c1c",
+    points: [
+      [13.8037, 100.5403],
+      [13.8229, 100.0623],
+      [13.1126, 99.9403],
+      [12.5673, 99.9547],
+      [11.8105, 99.7945],
+      [10.4966, 99.1802],
+      [9.1235, 99.2336],
+      [7.6164, 100.0728],
+      [7.0049, 100.4682],
+      [6.5416, 101.2804],
+      [6.0294, 101.9652],
+    ],
+  },
+];
+
+function startAnimatedTrains() {
+  if (trainAnimTimer) clearInterval(trainAnimTimer);
+  trainMarkers.forEach((m) => m.remove());
+  trainMarkers = [];
+
+  const trainIcon = L.divIcon({
+    className: "",
+    html: `<div class="train-marker-wrap" title="ขบวนรถกำลังเดินรถ">🚆</div>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+
+  const runners = RAIL_CORRIDORS.map((c, idx) => {
+    const marker = L.marker(c.points[0], { icon: trainIcon }).addTo(railwayMap);
+    marker.bindPopup(`<strong>${escapeHtml(c.name)}</strong><br>ขบวนรถจำลองกำลังเดินรถ`);
+    trainMarkers.push(marker);
+    return { corridor: c, marker, progress: (idx * 0.23) % 1, dir: 1 };
+  });
+
+  trainAnimTimer = setInterval(() => {
+    runners.forEach((r) => {
+      r.progress += 0.008 * r.dir;
+      if (r.progress >= 1) {
+        r.progress = 1;
+        r.dir = -1;
+      } else if (r.progress <= 0) {
+        r.progress = 0;
+        r.dir = 1;
+      }
+      const pts = r.corridor.points;
+      const scaled = r.progress * (pts.length - 1);
+      const i = Math.min(Math.floor(scaled), pts.length - 2);
+      const frac = scaled - i;
+      const lat = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * frac;
+      const lng = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * frac;
+      r.marker.setLatLng([lat, lng]);
+    });
+  }, 120);
+}
+
+async function loadTrackingData() {
+  const updatedEl = document.getElementById("trackingUpdatedAt");
+  const zoneList = document.getElementById("zoneStatusList");
+  const alertList = document.getElementById("alertList");
+  const countBadge = document.getElementById("alertCountBadge");
+
+  updatedEl.textContent = "กำลังดึงข้อมูลสดจาก รฟท....";
+  try {
+    const res = await fetch("/api/v1/tracking/network");
+    const data = await res.json();
+
+    updatedEl.textContent = `อัปเดตล่าสุด: ${data.generatedAt || "-"}`;
+
+    const zones = data.zones || [];
+    zoneList.innerHTML = zones
+      .map((z) => {
+        let cls = "zone-ok";
+        let label = "ปกติ";
+        if (z.incident_count > 0 || z.cancel_count > 0) {
+          cls = "zone-danger";
+          label = `มีเหตุ ${z.incident_count} • ยกเลิก ${z.cancel_count}`;
+        } else if (z.restriction_count > 0 || z.status > 0) {
+          cls = "zone-warn";
+          label = `ข้อจำกัด/ปิดทาง ${z.restriction_count} จุด`;
+        }
+        return `
+          <div class="zone-item">
+            <span><strong>${escapeHtml(z.name_th)}</strong></span>
+            <span class="zone-badge ${cls}">${label}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const alerts = data.alerts || [];
+    countBadge.textContent = `${alerts.length} จุด`;
+    if (alertLayerGroup) alertLayerGroup.clearLayers();
+
+    if (alerts.length === 0) {
+      alertList.innerHTML = `<div class="zone-item"><span>ไม่มีจุดปิดทางหรือเหตุขัดข้องในขณะนี้</span><span class="zone-badge zone-ok">ปกติ</span></div>`;
+      return;
+    }
+
+    const alertIcon = L.divIcon({
+      className: "",
+      html: `<div class="alert-marker-wrap"><span class="alert-pulse-ring"></span><span class="alert-core">!</span></div>`,
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
+    });
+
+    const markersRef = [];
+    alerts.forEach((a) => {
+      const m = L.marker(a.coords, { icon: alertIcon }).addTo(alertLayerGroup);
+      m.bindPopup(`
+        <div style="min-width:190px">
+          <strong style="color:#dc2626">⚠ ${escapeHtml(a.title)}</strong><br>
+          <strong>จุด:</strong> ${escapeHtml(a.station)} ${a.line ? `(${escapeHtml(a.line)})` : ""}<br>
+          ${a.reason ? `<strong>รายละเอียด:</strong> ${escapeHtml(a.reason)}<br>` : ""}
+          ${a.start ? `<small>เริ่ม: ${escapeHtml(a.start)}</small>` : ""}
+        </div>
+      `);
+      markersRef.push(m);
+    });
+
+    alertList.innerHTML = alerts
+      .map(
+        (a, idx) => `
+        <div class="alert-item" data-idx="${idx}">
+          <div class="alert-item-title">⚠ ${escapeHtml(a.title)} — ${escapeHtml(a.station)}</div>
+          <div class="alert-item-sub">${escapeHtml(a.line || "ทุกสาย")} ${a.reason ? `• ${escapeHtml(a.reason)}` : ""}</div>
+        </div>
+      `
+      )
+      .join("");
+
+    alertList.querySelectorAll(".alert-item").forEach((item) => {
+      item.addEventListener("click", () => {
+        const idx = Number(item.dataset.idx);
+        const a = alerts[idx];
+        if (a && railwayMap) {
+          railwayMap.flyTo(a.coords, 10, { duration: 0.7 });
+          if (markersRef[idx]) markersRef[idx].openPopup();
+        }
+      });
+    });
+  } catch (err) {
+    updatedEl.textContent = `โหลดข้อมูลไม่สำเร็จ: ${err.message}`;
+  }
+}
+
+function initTrackingTab() {
+  if (!railwayMap && window.L) {
+    railwayMap = L.map("railwayMap").setView([13.2, 100.8], 6);
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxZoom: 18,
+    }).addTo(railwayMap);
+
+    RAIL_CORRIDORS.forEach((c) => {
+      L.polyline(c.points, { color: c.color, weight: 3.5, opacity: 0.7 }).addTo(railwayMap);
+    });
+
+    alertLayerGroup = L.layerGroup().addTo(railwayMap);
+    startAnimatedTrains();
+    loadTrackingData();
+  } else if (railwayMap) {
+    setTimeout(() => railwayMap.invalidateSize(), 150);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const refBtn = document.getElementById("refreshTrackingBtn");
+  if (refBtn) refBtn.addEventListener("click", loadTrackingData);
 });
