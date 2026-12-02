@@ -26,8 +26,12 @@ SAAS_API_KEYS = {
     k.strip() for k in os.getenv("SAAS_API_KEYS", "").split(",") if k.strip()
 }
 RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
-DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "004666030271260").strip()
-DONATE_NAME = os.getenv("DONATE_NAME", "นาย ปรวรรษ ธีรภากร (MAKE by KBank)").strip()
+DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
+DONATE_MERCHANT_QR = os.getenv(
+    "DONATE_MERCHANT_QR",
+    "0002010102110216433273000146620304155290090001466201531267607642676076400000221294700630820016A000000677010112011501075360003740602150060010313006470320261203O500000000000051280014A000000004101001064169665204541153037645802TH5912PTtectStudio6012Pathum Thani623605209RZKIFmx6gcku6300647070844778681630489BA",
+).strip()
+DONATE_NAME = os.getenv("DONATE_NAME", "PTtectStudio").strip()
 DONATE_BMC_URL = os.getenv("DONATE_BMC_URL", "").strip()
 SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 bossporrawat-project • สงวนลิขสิทธิ์").strip()
 
@@ -379,16 +383,46 @@ def generate_promptpay_payload(target: str, amount: Optional[float] = None) -> s
     return body + _crc16_ccitt(body)
 
 
+def generate_merchant_qr_payload(base_payload: str, amount: Optional[float] = None) -> str:
+    if not amount or amount <= 0:
+        return base_payload
+    i = 0
+    tags = []
+    while i < len(base_payload) - 8:
+        t = base_payload[i : i + 2]
+        l = int(base_payload[i + 2 : i + 4])
+        v = base_payload[i + 4 : i + 4 + l]
+        tags.append((t, v))
+        i += 4 + l
+    out = []
+    for t, v in tags:
+        if t == "01":
+            out.append(_tlv("01", "12"))
+        elif t == "53":
+            out.append(_tlv("53", v))
+            out.append(_tlv("54", f"{amount:.2f}"))
+        elif t == "54":
+            continue
+        else:
+            out.append(_tlv(t, v))
+    body = "".join(out) + "6304"
+    return body + _crc16_ccitt(body)
+
+
 @app.get("/api/v1/donate-qr", tags=["System"])
 async def api_v1_donate_qr(
     amount: Optional[float] = Query(default=None, ge=0, le=100000),
 ) -> Dict[str, Any]:
-    configured = bool(DONATE_PROMPTPAY_ID)
-    payload = (
-        generate_promptpay_payload(DONATE_PROMPTPAY_ID, amount)
-        if configured
-        else ""
-    )
+    if DONATE_MERCHANT_QR and not DONATE_PROMPTPAY_ID:
+        configured = True
+        payload = generate_merchant_qr_payload(DONATE_MERCHANT_QR, amount)
+    elif DONATE_PROMPTPAY_ID:
+        configured = True
+        payload = generate_promptpay_payload(DONATE_PROMPTPAY_ID, amount)
+    else:
+        configured = False
+        payload = ""
+
     return {
         "configured": configured,
         "name": DONATE_NAME,
