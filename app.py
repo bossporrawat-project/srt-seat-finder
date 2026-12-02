@@ -29,12 +29,13 @@ RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
 DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
 DONATE_NAME = os.getenv("DONATE_NAME", "ผู้พัฒนา SRT Seat Finder").strip()
 DONATE_BMC_URL = os.getenv("DONATE_BMC_URL", "").strip()
+SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 bossporrawat-project • สงวนลิขสิทธิ์").strip()
 
 app = FastAPI(
     title="SRT Seat Finder API",
     description=(
         "REST API สำหรับค้นหาวันที่มีที่นั่งว่างและตรวจสอบขบวนรถไฟ "
-        "ของการรถไฟแห่งประเทศไทย (SRT D-Ticket)"
+        "ของการรถไฟแห่งประเทศไทย (SRT D-Ticket) — พัฒนาโดย bossporrawat-project"
     ),
     version="1.0.0",
     docs_url="/docs",
@@ -49,6 +50,13 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining"],
 )
+
+
+@app.middleware("http")
+async def add_credit_header(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Powered-By"] = "SRT Seat Finder by bossporrawat-project"
+    return resp
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 

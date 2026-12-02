@@ -572,3 +572,22 @@ document.addEventListener("DOMContentLoaded", () => {
     amtTimer = setTimeout(() => loadDonateQr(currentAmt), 250);
   });
 });
+
+// ---------------- Anti-Copy Protection ----------------
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("input, textarea, .code-block")) {
+    e.preventDefault();
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  const key = (e.key || "").toLowerCase();
+  const isMod = e.ctrlKey || e.metaKey;
+  if (
+    key === "f12" ||
+    (isMod && ["u", "s"].includes(key)) ||
+    (isMod && e.shiftKey && ["i", "j", "c"].includes(key))
+  ) {
+    e.preventDefault();
+  }
+});
