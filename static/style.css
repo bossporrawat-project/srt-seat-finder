@@ -1008,3 +1008,11 @@ code {
   display: flex;
   justify-content: center;
 }
+
+.donate-qr-img {
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  display: block;
+}

@@ -1,5 +1,6 @@
 import asyncio
 import http.cookiejar
+import io
 import json
 import os
 import time
@@ -11,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import segno
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
@@ -430,6 +432,27 @@ async def api_v1_donate_qr(
         "payload": payload,
         "bmcUrl": DONATE_BMC_URL,
     }
+
+
+@app.get("/api/v1/donate-qr.png", tags=["System"])
+async def api_v1_donate_qr_png(
+    amount: Optional[float] = Query(default=None, ge=0, le=100000),
+) -> Response:
+    if DONATE_MERCHANT_QR and not DONATE_PROMPTPAY_ID:
+        payload = generate_merchant_qr_payload(DONATE_MERCHANT_QR, amount)
+    elif DONATE_PROMPTPAY_ID:
+        payload = generate_promptpay_payload(DONATE_PROMPTPAY_ID, amount)
+    else:
+        raise HTTPException(status_code=404, detail="Donate QR not configured")
+
+    qr = segno.make(payload, error="M")
+    buf = io.BytesIO()
+    qr.save(buf, kind="png", scale=8, border=2)
+    return Response(
+        content=buf.getvalue(),
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 @app.get("/api/v1/stations", tags=["Stations"])

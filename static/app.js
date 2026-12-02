@@ -493,34 +493,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // ---------------- Donate Modal (PTtectStudio Dynamic QR) ----------------
 async function loadDonateQr(amount) {
-  const bmcWrap = document.getElementById("donateBmcWrap");
-  const bmcLink = document.getElementById("donateBmcLink");
+  const imgEl = document.getElementById("donateQrImg");
+  const saveBtn = document.getElementById("saveDonateQrBtn");
+  const q = amount && amount > 0 ? `?amount=${encodeURIComponent(amount)}` : "";
+  const pngUrl = `/api/v1/donate-qr.png${q}`;
+
+  if (imgEl) imgEl.src = pngUrl;
+  if (saveBtn) {
+    saveBtn.href = pngUrl;
+    const suffix = amount && amount > 0 ? `-${amount}THB` : "";
+    saveBtn.download = `PTtectStudio-Donate-QR${suffix}.png`;
+  }
+
+  document.getElementById("donateIdLabel").textContent =
+    amount && amount > 0
+      ? `สแกนด้วยแอปธนาคาร • ยอด ฿${Number(amount).toLocaleString()}`
+      : `สแกนด้วยแอปธนาคาร • ระบุยอดเองได้`;
 
   try {
-    const q = amount && amount > 0 ? `?amount=${encodeURIComponent(amount)}` : "";
     const res = await fetch(`/api/v1/donate-qr${q}`);
     const data = await res.json();
-
+    const bmcWrap = document.getElementById("donateBmcWrap");
+    const bmcLink = document.getElementById("donateBmcLink");
     if (data.bmcUrl) {
       bmcLink.href = data.bmcUrl;
       bmcWrap.classList.remove("hidden");
     } else {
       bmcWrap.classList.add("hidden");
     }
-
-    if (!data.configured || !data.payload) return;
-
-    document.getElementById("donateNameLabel").textContent = data.name || "PTtectStudio";
-    document.getElementById("donateIdLabel").textContent =
-      amount && amount > 0
-        ? `สแกนด้วยแอปธนาคาร • ยอด ฿${Number(amount).toLocaleString()}`
-        : `สแกนด้วยแอปธนาคาร • ระบุยอดเองได้`;
-
-    if (window.QRCode) {
-      await QRCode.toCanvas(document.getElementById("donateQrCanvas"), data.payload, {
-        width: 220,
-        margin: 1,
-      });
+    if (data.name) {
+      document.getElementById("donateNameLabel").textContent = data.name;
     }
   } catch (err) {
     console.error("Donate QR error:", err);
@@ -532,7 +534,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const openBtn = document.getElementById("openDonateBtn");
   const closeBtn = document.getElementById("closeDonateBtn");
   const customInput = document.getElementById("customDonateAmt");
-  const saveBtn = document.getElementById("saveDonateQrBtn");
   let currentAmt = 20;
 
   if (!modal || !openBtn) return;
@@ -564,18 +565,6 @@ document.addEventListener("DOMContentLoaded", () => {
     clearTimeout(amtTimer);
     amtTimer = setTimeout(() => loadDonateQr(currentAmt), 250);
   });
-
-  if (saveBtn) {
-    saveBtn.addEventListener("click", () => {
-      const canvas = document.getElementById("donateQrCanvas");
-      if (!canvas) return;
-      const link = document.createElement("a");
-      const suffix = currentAmt > 0 ? `-${currentAmt}THB` : "";
-      link.download = `PTtectStudio-Donate-QR${suffix}.png`;
-      link.href = canvas.toDataURL("image/png");
-      link.click();
-    });
-  }
 });
 
 // ---------------- Anti-Copy Protection ----------------
