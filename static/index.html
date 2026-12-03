@@ -38,7 +38,7 @@
           <button type="button" class="nav-tab" data-tab="tracking">ติดตามรถไฟ</button>
           <button type="button" class="nav-tab" data-tab="api">API SaaS</button>
         </nav>
-        <button type="button" id="openDonateBtn" class="donate-btn">☕ สนับสนุน</button>
+        <button type="button" id="openDonateBtn" class="donate-btn">☕ สนับสนุนผู้พัฒนา</button>
         <a href="https://dticket.railway.co.th/DTicketPublicWeb/home/Home" target="_blank" rel="noopener" class="dticket-link">
           เปิด D-Ticket ↗
         </a>
@@ -382,8 +382,11 @@
     <!-- SaaS API Portal Tab -->
     <div id="tab-api" class="hidden">
       <section class="hero-intro">
-        <h1>SRT Seat Finder REST API (SaaS)</h1>
-        <p>เชื่อมต่อข้อมูลที่นั่งว่างของการรถไฟฯ เข้ากับ LINE Bot, n8n, แอปมือถือ หรือระบบจองของคุณได้ทันที รองรับ CORS, Rate Limit และ API Key</p>
+        <h1>SRT Seat Finder REST API (Non-Commercial Public API)</h1>
+        <p><strong>สำหรับการศึกษาและใช้งานส่วนตัวเท่านั้น ห้ามนำไปใช้ในเชิงพาณิชย์</strong> — เชื่อมต่อข้อมูลที่นั่งว่างของการรถไฟฯ เข้ากับ LINE Bot, n8n หรือโปรเจกต์ส่วนตัวได้ทันที</p>
+        <p class="pdpa-notice">
+          <strong>PDPA Notice:</strong> ระบบมีการจัดเก็บ IP Address และ <code>X-API-Key</code> ชั่วคราวในหน่วยความจำ (Memory) และ Log เพื่อควบคุม Rate Limit และความปลอดภัยของระบบเท่านั้น ไม่มีการนำไปใช้เพื่อการตลาดหรือเปิดเผยต่อบุคคลภายนอก
+        </p>
       </section>
 
       <div class="api-grid">
@@ -423,7 +426,7 @@
           </div>
           <pre class="code-block" id="curlSnippet"></pre>
           <p class="api-note">
-            <strong>โหมด SaaS API Key:</strong> ตั้งค่า Environment Variable บน Vercel ชื่อ
+            <strong>โหมด API Key &amp; Rate Limit:</strong> ตั้งค่า Environment Variable บน Vercel ชื่อ
             <code>SAAS_REQUIRE_KEY=true</code> และ <code>SAAS_API_KEYS=sk_live_key1,sk_live_key2</code>
             เพื่อเปิดระบบบังคับใช้ <code>X-API-Key</code> และปรับ <code>SAAS_RATE_LIMIT_PER_MIN</code> (ค่าเริ่มต้น 60 ครั้ง/นาที)
           </p>
@@ -442,20 +445,25 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>© 2026 <strong>SRT Seat Finder</strong> • พัฒนาโดย <strong>bossporrawat-project</strong> — สงวนลิขสิทธิ์</span>
-      <span class="footer-note">ข้อมูลเที่ยวรถและที่นั่งดึงแบบเรียลไทม์จากระบบ D-Ticket การรถไฟแห่งประเทศไทย</span>
+      <div>
+        <div>© 2026 <strong>SRT Seat Finder</strong> • พัฒนาโดย <strong>bossporrawat-project</strong> — Non-Commercial (ใช้งานส่วนตัว/ศึกษาเท่านั้น)</div>
+        <div class="footer-note"><strong>Disclaimer:</strong> โปรเจกต์อิสระเพื่อการศึกษาและอำนวยความสะดวก ไม่ใช่ระบบอย่างเป็นทางการของการรถไฟแห่งประเทศไทย (รฟท.)</div>
+      </div>
+      <div class="footer-note">
+        Open-source: FastAPI (MIT), segno (BSD-3-Clause), Leaflet (BSD-2-Clause), Map data &copy; OpenStreetMap contributors (ODbL)
+      </div>
     </div>
   </footer>
 
-  <!-- Donate Modal -->
+  <!-- Support / Tip QR Modal -->
   <div id="donateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="donateTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="donateTitle">☕ สนับสนุนผู้พัฒนา</h2>
+        <h2 id="donateTitle">☕ สนับสนุนผู้พัฒนา / ค่าดูแลระบบ</h2>
         <button type="button" id="closeDonateBtn" class="modal-close" aria-label="ปิด">✕</button>
       </div>
       <p class="modal-desc">
-        หากระบบนี้ช่วยให้คุณหาตั๋วรถไฟได้ง่ายขึ้น สามารถร่วมสนับสนุนผู้พัฒนาผ่าน <strong>Thai QR Payment (PTtectStudio)</strong>
+        หากระบบนี้ช่วยให้คุณหาตั๋วรถไฟได้ง่ายขึ้น สามารถร่วมสนับสนุนค่าดูแลระบบและพัฒนาฟีเจอร์ใหม่ๆ ผ่าน <strong>Thai QR Payment (PTtectStudio)</strong>
       </p>
 
       <div class="donate-amounts">
@@ -474,13 +482,14 @@
         <img id="donateQrImg" src="/api/v1/donate-qr.png?amount=20" alt="Thai QR Payment PTtectStudio" class="donate-qr-img">
         <div id="donateNameLabel" class="donate-name">PTtectStudio</div>
         <div id="donateIdLabel" class="donate-id">สแกนด้วยแอปธนาคาร • ยอด ฿20</div>
+        <div class="donate-bank-note">หมายเหตุ: แอปธนาคารปลายทางอาจยังคงแสดงชื่อบัญชีผู้รับโอนตามมาตรฐานความปลอดภัยของระบบธนาคาร</div>
         <div class="donate-actions">
-          <a id="saveDonateQrBtn" href="/api/v1/donate-qr.png?amount=20" download="PTtectStudio-Donate-QR-20THB.png" class="book-btn">บันทึกรูป QR ⬇</a>
+          <a id="saveDonateQrBtn" href="/api/v1/donate-qr.png?amount=20" download="PTtectStudio-Tip-QR-20THB.png" class="book-btn">บันทึกรูป QR ⬇</a>
         </div>
       </div>
 
       <div id="donateBmcWrap" class="donate-bmc hidden">
-        <a id="donateBmcLink" href="#" target="_blank" rel="noopener" class="book-btn">หรือสนับสนุนผ่าน Buy Me a Coffee ↗</a>
+        <a id="donateBmcLink" href="#" target="_blank" rel="noopener" class="book-btn">หรือสนับสนุนผู้พัฒนาผ่านช่องทางอื่น ↗</a>
       </div>
     </div>
   </div>

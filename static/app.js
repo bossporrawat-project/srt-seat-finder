@@ -529,7 +529,7 @@ async function loadDonateQr(amount) {
   if (saveBtn) {
     saveBtn.href = pngUrl;
     const suffix = amount && amount > 0 ? `-${amount}THB` : "";
-    saveBtn.download = `PTtectStudio-Donate-QR${suffix}.png`;
+    saveBtn.download = `PTtectStudio-Tip-QR${suffix}.png`;
   }
 
   document.getElementById("donateIdLabel").textContent =
@@ -596,7 +596,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // ---------------- Anti-Copy Protection ----------------
 document.addEventListener("contextmenu", (e) => {
-  if (!e.target.closest("input, textarea, .code-block")) {
+  if (!e.target.closest("input, textarea, .code-block, .site-footer, .leaflet-control-attribution, .pdpa-notice")) {
     e.preventDefault();
   }
 });
@@ -1267,7 +1267,7 @@ function initTrackingTab() {
   if (!railwayMap && window.L) {
     railwayMap = L.map("railwayMap").setView([13.2, 100.8], 6);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
       maxZoom: 18,
     }).addTo(railwayMap);
 

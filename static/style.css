@@ -1494,3 +1494,32 @@ code {
   flex-direction: row !important;
   gap: 8px;
 }
+
+/* PDPA Notice, Tip Bank Note & Anti-Copy Attribution Exceptions */
+.pdpa-notice {
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--amber-bg);
+  border: 1px solid #fcd34d;
+  color: #78350f;
+  font-size: 0.84rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.donate-bank-note {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.site-footer,
+.site-footer *,
+.leaflet-control-attribution,
+.leaflet-control-attribution * {
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  user-select: text !important;
+}

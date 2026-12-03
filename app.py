@@ -3,6 +3,7 @@ import http.cookiejar
 import io
 import json
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -19,6 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 BASE_URL = "https://dticket.railway.co.th/DTicketPublicWeb"
+APP_USER_AGENT = "SRT-Seat-Finder/1.0 (+https://github.com/bossporrawat-project/srt-seat-finder)"
 APP_DIR = Path(__file__).parent
 STATIC_DIR = APP_DIR / "static"
 
@@ -28,6 +30,9 @@ SAAS_API_KEYS = {
     k.strip() for k in os.getenv("SAAS_API_KEYS", "").split(",") if k.strip()
 }
 RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
+GLOBAL_RATE_LIMIT_PER_MIN = int(os.getenv("GLOBAL_RATE_LIMIT_PER_MIN", "120"))
+SRT_CACHE_TTL_SEC = int(os.getenv("SRT_CACHE_TTL_SEC", "180"))
+TTS_CACHE_TTL_SEC = int(os.getenv("TTS_CACHE_TTL_SEC", "60"))
 DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
 DONATE_MERCHANT_QR = os.getenv(
     "DONATE_MERCHANT_QR",
@@ -40,8 +45,11 @@ SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 bossporrawat-project • สง�
 app = FastAPI(
     title="SRT Seat Finder API",
     description=(
-        "REST API สำหรับค้นหาวันที่มีที่นั่งว่างและตรวจสอบขบวนรถไฟ "
-        "ของการรถไฟแห่งประเทศไทย (SRT D-Ticket) — พัฒนาโดย bossporrawat-project"
+        "**Non-Commercial Public API** สำหรับการศึกษาและใช้งานส่วนตัวเท่านั้น "
+        "ห้ามนำไปใช้ในเชิงพาณิชย์โดยไม่ได้รับอนุญาตจากผู้พัฒนา (bossporrawat-project)\n\n"
+        "**PDPA Notice:** ระบบมีการจัดเก็บ IP Address และ `X-API-Key` ชั่วคราวในหน่วยความจำ (Memory) "
+        "และ Log เพื่อควบคุม Rate Limit และความปลอดภัยของระบบเท่านั้น\n\n"
+        "*โปรเจกต์อิสระ ไม่ใช่ระบบอย่างเป็นทางการของการรถไฟแห่งประเทศไทย (รฟท.)*"
     ),
     version="1.0.0",
     docs_url="/docs",
@@ -67,8 +75,34 @@ async def add_credit_header(request: Request, call_next):
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _stations_cache: Dict[str, Any] = {"data": None, "ts": 0.0}
+_ttl_cache: Dict[str, Dict[str, Any]] = {}
+_cache_lock = threading.Lock()
 _rate_buckets: Dict[str, List[float]] = defaultdict(list)
-_executor = ThreadPoolExecutor(max_workers=6)
+_global_rate_bucket: List[float] = []
+_rate_lock = threading.Lock()
+_executor = ThreadPoolExecutor(max_workers=4)
+
+
+def _cache_get(key: str, ttl: int) -> Optional[Any]:
+    now = time.time()
+    with _cache_lock:
+        entry = _ttl_cache.get(key)
+        if entry and (now - entry["ts"]) < ttl:
+            return entry["data"]
+        if entry:
+            _ttl_cache.pop(key, None)
+    return None
+
+
+def _cache_set(key: str, data: Any) -> None:
+    now = time.time()
+    with _cache_lock:
+        if len(_ttl_cache) > 500:
+            # Prune oldest entries to keep memory bounded
+            oldest = sorted(_ttl_cache.items(), key=lambda kv: kv[1]["ts"])[:100]
+            for k, _ in oldest:
+                _ttl_cache.pop(k, None)
+        _ttl_cache[key] = {"data": data, "ts": now}
 
 
 def verify_saas_access(
@@ -77,7 +111,7 @@ def verify_saas_access(
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     api_key: Optional[str] = Query(default=None),
 ) -> str:
-    """Optional API Key authentication + per-minute rate limiting for /api/v1/*."""
+    """Optional API Key authentication + per-client and global rate limiting for /api/v1/*."""
     key = x_api_key or api_key or ""
     if SAAS_REQUIRE_KEY:
         if not key or (SAAS_API_KEYS and key not in SAAS_API_KEYS):
@@ -92,17 +126,32 @@ def verify_saas_access(
     client_id = key or (request.client.host if request.client else "anonymous")
     now = time.time()
     window_start = now - 60.0
-    hits = [t for t in _rate_buckets[client_id] if t > window_start]
-    if len(hits) >= RATE_LIMIT_PER_MIN:
-        raise HTTPException(
-            status_code=429,
-            detail={
-                "error": "rate_limit_exceeded",
-                "message": f"Rate limit exceeded ({RATE_LIMIT_PER_MIN} requests/minute).",
-            },
-        )
-    hits.append(now)
-    _rate_buckets[client_id] = hits
+
+    with _rate_lock:
+        # Global rate limit to protect upstream SRT servers
+        global _global_rate_bucket
+        _global_rate_bucket = [t for t in _global_rate_bucket if t > window_start]
+        if len(_global_rate_bucket) >= GLOBAL_RATE_LIMIT_PER_MIN:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "error": "global_rate_limit_exceeded",
+                    "message": "System busy protecting upstream SRT servers. Please retry shortly.",
+                },
+            )
+
+        hits = [t for t in _rate_buckets[client_id] if t > window_start]
+        if len(hits) >= RATE_LIMIT_PER_MIN:
+            raise HTTPException(
+                status_code=429,
+                detail={
+                    "error": "rate_limit_exceeded",
+                    "message": f"Rate limit exceeded ({RATE_LIMIT_PER_MIN} requests/minute).",
+                },
+            )
+        hits.append(now)
+        _rate_buckets[client_id] = hits
+        _global_rate_bucket.append(now)
 
     response.headers["X-RateLimit-Limit"] = str(RATE_LIMIT_PER_MIN)
     response.headers["X-RateLimit-Remaining"] = str(
@@ -120,11 +169,7 @@ class SRTClient:
             urllib.request.HTTPCookieProcessor(self.cj)
         )
         self.opener.addheaders = [
-            (
-                "User-Agent",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-            ),
+            ("User-Agent", APP_USER_AGENT),
             ("Accept-Language", "th-TH,th;q=0.9,en;q=0.8"),
         ]
         self._initialized = False
@@ -191,25 +236,30 @@ def scan_single_date_sync(
 ) -> Dict[str, Any]:
     """Fetch all trips and coaches for a single date (dd/mm/yyyy AD) and filter matches."""
     client = SRTClient()
-    try:
-        trip_res = client.post_form(
-            "booking/booking/getTrip",
-            {
-                "tripType": "1",
-                "provinceStartId": origin_id,
-                "provinceEndId": dest_id,
-                "dateStart": date_str,
-                "dateEnd": "",
-            },
-        )
-    except Exception as exc:
-        return {
-            "date": date_str,
-            "error": str(exc),
-            "trains": [],
-            "matchedCount": 0,
-            "totalTrains": 0,
-        }
+    trip_cache_key = f"trip:{origin_id}:{dest_id}:{date_str}"
+    trip_res = _cache_get(trip_cache_key, SRT_CACHE_TTL_SEC)
+    if trip_res is None:
+        try:
+            trip_res = client.post_form(
+                "booking/booking/getTrip",
+                {
+                    "tripType": "1",
+                    "provinceStartId": origin_id,
+                    "provinceEndId": dest_id,
+                    "dateStart": date_str,
+                    "dateEnd": "",
+                },
+            )
+            if trip_res.get("errorCode") == "S_SUCCESS":
+                _cache_set(trip_cache_key, trip_res)
+        except Exception as exc:
+            return {
+                "date": date_str,
+                "error": str(exc),
+                "trains": [],
+                "matchedCount": 0,
+                "totalTrains": 0,
+            }
 
     if trip_res.get("errorCode") != "S_SUCCESS" or not trip_res.get("data"):
         return {
@@ -238,18 +288,24 @@ def scan_single_date_sync(
             if not any(tok in haystack for tok in train_filter_tokens):
                 continue
 
-        try:
-            coach_res = client.post_form(
-                "booking/booking/getTrainCoach",
-                {
-                    "tripId": str(t["tripId"]),
-                    "provinceStartId": origin_id,
-                    "provinceEndId": dest_id,
-                },
-            )
-            coaches = (coach_res.get("data") or {}).get("results") or []
-        except Exception:
-            coaches = []
+        trip_id_str = str(t["tripId"])
+        coach_cache_key = f"coach:{trip_id_str}:{origin_id}:{dest_id}"
+        coaches = _cache_get(coach_cache_key, SRT_CACHE_TTL_SEC)
+        if coaches is None:
+            try:
+                coach_res = client.post_form(
+                    "booking/booking/getTrainCoach",
+                    {
+                        "tripId": trip_id_str,
+                        "provinceStartId": origin_id,
+                        "provinceEndId": dest_id,
+                    },
+                )
+                coaches = (coach_res.get("data") or {}).get("results") or []
+                if coach_res.get("errorCode") == "S_SUCCESS":
+                    _cache_set(coach_cache_key, coaches)
+            except Exception:
+                coaches = []
 
         matched_coaches = []
         for c in coaches:
@@ -537,10 +593,13 @@ def _find_coords(station_name: Optional[str], line_name: Optional[str]) -> List[
 
 
 def fetch_tts_network_sync() -> Dict[str, Any]:
+    cached = _cache_get("tts:network", TTS_CACHE_TTL_SEC)
+    if cached is not None:
+        return cached
+
     headers = {
-        "User-Agent": "Mozilla/5.0",
+        "User-Agent": APP_USER_AGENT,
         "Accept": "application/json",
-        "Referer": "https://ttsview.railway.co.th/v3/",
     }
     net_req = urllib.request.Request(
         "https://ttsview.railway.co.th/ttsAPI/public/network-status", headers=headers
@@ -588,11 +647,13 @@ def fetch_tts_network_sync() -> Dict[str, Any]:
             }
         )
 
-    return {
+    result = {
         "generatedAt": network.get("generated_at") or summary.get("generated_at"),
         "zones": network.get("zones") or [],
         "alerts": alerts,
     }
+    _cache_set("tts:network", result)
+    return result
 
 
 @app.get("/api/v1/tracking/network", tags=["Tracking"])
@@ -610,17 +671,23 @@ async def api_v1_tracking_network(
 
 
 def fetch_trips_fast_sync(origin_id: str, dest_id: str, date_dmy: str) -> List[Dict[str, Any]]:
-    client = SRTClient()
-    res = client.post_form(
-        "booking/booking/getTrip",
-        {
-            "tripType": "1",
-            "provinceStartId": origin_id,
-            "provinceEndId": dest_id,
-            "dateStart": date_dmy,
-            "dateEnd": "",
-        },
-    )
+    trip_cache_key = f"trip:{origin_id}:{dest_id}:{date_dmy}"
+    res = _cache_get(trip_cache_key, SRT_CACHE_TTL_SEC)
+    if res is None:
+        client = SRTClient()
+        res = client.post_form(
+            "booking/booking/getTrip",
+            {
+                "tripType": "1",
+                "provinceStartId": origin_id,
+                "provinceEndId": dest_id,
+                "dateStart": date_dmy,
+                "dateEnd": "",
+            },
+        )
+        if res.get("errorCode") == "S_SUCCESS":
+            _cache_set(trip_cache_key, res)
+
     if res.get("errorCode") != "S_SUCCESS" or not res.get("data"):
         return []
     return [
