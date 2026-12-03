@@ -263,8 +263,11 @@ function renderAllDayCards() {
                                 <div class="coach-info-sub">${escapeHtml(c.coachDesc)}</div>
                               </div>
                               <div class="coach-right">
-                                <span class="coach-avail">ว่าง ${c.availableSeatCount} ที่</span>
-                                <span class="coach-price">${priceText}</span>
+                                <div class="coach-right-info">
+                                  <span class="coach-avail">ว่าง ${c.availableSeatCount} ที่</span>
+                                  <span class="coach-price">${priceText}</span>
+                                </div>
+                                <button type="button" class="coach-book-btn js-book-dticket" data-date="${escapeHtml(day.date)}" title="เข้าหน้าเลือกขบวน ${escapeHtml(t.trainNo)} บน D-Ticket">จอง ↗</button>
                               </div>
                             </div>
                           `;
@@ -283,7 +286,7 @@ function renderAllDayCards() {
             <div class="day-title">${formatThaiFull(day.date)}</div>
             <div class="day-badges">
               ${badgeHtml}
-              <a class="book-btn" href="https://dticket.railway.co.th/DTicketPublicWeb/home/Home" target="_blank" rel="noopener">จอง D-Ticket ↗</a>
+              <button type="button" class="book-btn js-book-dticket" data-date="${escapeHtml(day.date)}">ไปหน้าจอง D-Ticket ↗</button>
             </div>
           </div>
           ${trainsHtml}
@@ -291,6 +294,47 @@ function renderAllDayCards() {
       `;
     })
     .join("");
+
+  container.querySelectorAll(".js-book-dticket").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openDticketBooking(
+        btn.dataset.date,
+        document.getElementById("originId").value,
+        document.getElementById("destId").value,
+        document.getElementById("minSeats").value || "1"
+      );
+    });
+  });
+}
+
+function openDticketBooking(dateDMY, originId, destId, seatPerson = "1") {
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = "https://dticket.railway.co.th/DTicketPublicWeb/booking/booking";
+  form.target = "_blank";
+  form.style.display = "none";
+
+  const fields = {
+    tripType: "1",
+    provinceStart: originId,
+    provinceEnd: destId,
+    "date-start": dateDMY,
+    "date-end": "",
+    seatperson: String(seatPerson || "1"),
+    lineId: "0",
+  };
+
+  Object.entries(fields).forEach(([name, value]) => {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  });
+
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
 }
 
 function stopScan() {
