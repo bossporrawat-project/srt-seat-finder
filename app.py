@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 BASE_URL = "https://dticket.railway.co.th/DTicketPublicWeb"
 APP_USER_AGENT = "SRT-Seat-Finder/1.0 (PTtectStudio)"
@@ -35,6 +36,7 @@ SRT_CACHE_TTL_SEC = int(os.getenv("SRT_CACHE_TTL_SEC", "300"))
 TTS_CACHE_TTL_SEC = int(os.getenv("TTS_CACHE_TTL_SEC", "60"))
 UPSTASH_URL = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+ADMIN_SECRET = os.getenv("ADMIN_SECRET", "ptadmin2026").strip()
 DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
 DONATE_MERCHANT_QR = os.getenv(
     "DONATE_MERCHANT_QR",
@@ -147,6 +149,122 @@ def _cache_set(key: str, data: Any, ttl: int = SRT_CACHE_TTL_SEC) -> None:
             urllib.request.urlopen(req, timeout=2).read()
         except Exception:
             pass
+
+
+_stats_lock = threading.Lock()
+_mem_counters: Dict[str, int] = defaultdict(int)
+_mem_routes: Dict[str, int] = defaultdict(int)
+_mem_tips: List[Dict[str, Any]] = []
+
+
+def _bkk_today() -> str:
+    return (datetime.utcnow() + timedelta(hours=7)).strftime("%Y-%m-%d")
+
+
+def _upstash_cmd(cmd: List[Any]) -> Optional[Any]:
+    if not (UPSTASH_URL and UPSTASH_TOKEN):
+        return None
+    try:
+        req = urllib.request.Request(
+            UPSTASH_URL,
+            data=json.dumps(cmd, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {UPSTASH_TOKEN}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=2) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("result")
+    except Exception:
+        return None
+
+
+def _stats_incr(metric: str, amount: int = 1) -> None:
+    today = _bkk_today()
+    with _stats_lock:
+        _mem_counters[metric] += amount
+        _mem_counters[f"daily:{today}:{metric}"] += amount
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        _upstash_cmd(["INCRBY", f"srt:stat:{metric}", amount])
+        _upstash_cmd(["INCRBY", f"srt:stat:daily:{today}:{metric}", amount])
+
+
+def _stats_track_route(origin_id: str, dest_id: str) -> None:
+    rk = f"{origin_id}->{dest_id}"
+    with _stats_lock:
+        _mem_routes[rk] += 1
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        _upstash_cmd(["ZINCRBY", "srt:routes", 1, rk])
+
+
+def _tip_add(amount: float, note: str = "") -> Dict[str, Any]:
+    entry = {
+        "amount": round(float(amount), 2),
+        "note": note.strip()[:120],
+        "recordedAt": (datetime.utcnow() + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    with _stats_lock:
+        _mem_tips.insert(0, entry)
+        if len(_mem_tips) > 200:
+            _mem_tips.pop()
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        _upstash_cmd(["LPUSH", "srt:tips", json.dumps(entry, ensure_ascii=False)])
+        _upstash_cmd(["INCRBYFLOAT", "srt:tips_total", entry["amount"]])
+    return entry
+
+
+def _stats_snapshot() -> Dict[str, Any]:
+    today = _bkk_today()
+    metrics = [
+        "page_views",
+        "availability_searches",
+        "timetable_views",
+        "tracking_views",
+        "tip_qr_views",
+        "tip_qr_intent_thb",
+    ]
+    redis_active = bool(UPSTASH_URL and UPSTASH_TOKEN)
+    totals: Dict[str, int] = {}
+    daily: Dict[str, int] = {}
+    top_routes: List[Dict[str, Any]] = []
+    tips: List[Dict[str, Any]] = []
+    tips_total = 0.0
+
+    if redis_active:
+        keys = [f"srt:stat:{m}" for m in metrics] + [f"srt:stat:daily:{today}:{m}" for m in metrics]
+        vals = _upstash_cmd(["MGET", *keys]) or []
+        for idx, m in enumerate(metrics):
+            totals[m] = int(vals[idx] or 0) if idx < len(vals) else 0
+            d_idx = idx + len(metrics)
+            daily[m] = int(vals[d_idx] or 0) if d_idx < len(vals) else 0
+        raw_routes = _upstash_cmd(["ZREVRANGE", "srt:routes", 0, 9, "WITHSCORES"]) or []
+        for i in range(0, len(raw_routes), 2):
+            top_routes.append({"route": raw_routes[i], "count": int(float(raw_routes[i + 1]))})
+        raw_tips = _upstash_cmd(["LRANGE", "srt:tips", 0, 49]) or []
+        tips = [json.loads(x) for x in raw_tips]
+        raw_total = _upstash_cmd(["GET", "srt:tips_total"])
+        tips_total = float(raw_total or 0.0)
+    else:
+        with _stats_lock:
+            for m in metrics:
+                totals[m] = _mem_counters[m]
+                daily[m] = _mem_counters[f"daily:{today}:{m}"]
+            top_routes = [
+                {"route": k, "count": v}
+                for k, v in sorted(_mem_routes.items(), key=lambda kv: -kv[1])[:10]
+            ]
+            tips = list(_mem_tips[:50])
+            tips_total = round(sum(t["amount"] for t in _mem_tips), 2)
+
+    return {
+        "persistent": redis_active,
+        "today": today,
+        "totals": totals,
+        "daily": daily,
+        "topRoutes": top_routes,
+        "tipsTotalThb": round(tips_total, 2),
+        "tips": tips,
+    }
 
 
 def verify_saas_access(
@@ -431,9 +549,41 @@ def scan_single_date_sync(
     }
 
 
+class TipRecordBody(BaseModel):
+    amount: float
+    note: str = ""
+
+
+def verify_admin(x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key")) -> None:
+    if not x_admin_key or x_admin_key != ADMIN_SECRET:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
+    _stats_incr("page_views")
     return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/admin", include_in_schema=False)
+async def admin_page() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "admin.html"))
+
+
+@app.get("/api/admin/stats", include_in_schema=False)
+async def api_admin_stats(_: None = Depends(verify_admin)) -> Dict[str, Any]:
+    return _stats_snapshot()
+
+
+@app.post("/api/admin/tips", include_in_schema=False)
+async def api_admin_add_tip(
+    body: TipRecordBody,
+    _: None = Depends(verify_admin),
+) -> Dict[str, Any]:
+    if body.amount <= 0 or body.amount > 1000000:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    entry = _tip_add(body.amount, body.note)
+    return {"ok": True, "entry": entry}
 
 
 # ---------------- SaaS REST API v1 ----------------
@@ -551,6 +701,10 @@ async def api_v1_donate_qr_png(
         payload = generate_promptpay_payload(DONATE_PROMPTPAY_ID, amount)
     else:
         raise HTTPException(status_code=404, detail="Donate QR not configured")
+
+    _stats_incr("tip_qr_views")
+    if amount and amount > 0:
+        _stats_incr("tip_qr_intent_thb", int(round(amount)))
 
     qr = segno.make(payload, error="M")
     buf = io.BytesIO()
@@ -711,6 +865,7 @@ def fetch_tts_network_sync() -> Dict[str, Any]:
 async def api_v1_tracking_network(
     _: str = Depends(verify_saas_access),
 ) -> Dict[str, Any]:
+    _stats_incr("tracking_views")
     loop = asyncio.get_running_loop()
     try:
         return await loop.run_in_executor(_executor, fetch_tts_network_sync)
@@ -808,6 +963,7 @@ async def api_v1_trains(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
 
+    _stats_incr("timetable_views")
     loop = asyncio.get_running_loop()
     res = await loop.run_in_executor(
         _executor,
@@ -842,6 +998,9 @@ async def api_v1_availability(
         dt_end = datetime.strptime(end_date, "%Y-%m-%d").date()
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
+
+    _stats_incr("availability_searches")
+    _stats_track_route(origin_id, dest_id)
 
     if dt_end < dt_start:
         dt_end = dt_start

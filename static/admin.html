@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin — SRT Seat Finder (PTtectStudio)</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .admin-wrap { max-width: 960px; margin: 32px auto; padding: 0 20px; }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+    .stat-label { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; }
+    .stat-val { font-size: 1.55rem; font-weight: 700; color: var(--navy); }
+    .stat-sub { font-size: 0.76rem; color: var(--emerald); margin-top: 2px; }
+    .admin-cols { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    .tip-form { display: grid; grid-template-columns: 120px 1fr auto; gap: 8px; margin-bottom: 14px; }
+    .ledger-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
+    .ledger-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; border-radius: 8px; background: #faf9f6; border: 1px solid var(--border); font-size: 0.85rem; }
+    .login-box { max-width: 380px; margin: 72px auto; }
+    @media (max-width: 760px) { .admin-cols, .tip-form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">🔒</div>
+        <div>
+          <span class="brand-name">PTtectStudio Admin</span>
+          <span class="brand-sub">Traffic &amp; Tip Ledger (Private)</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a href="/" class="dticket-link">กลับหน้าเว็บ ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-wrap">
+    <!-- Login Box -->
+    <section id="loginBox" class="search-card login-box">
+      <h2 style="margin-bottom:10px;color:var(--navy);">เข้าสู่ระบบ Admin</h2>
+      <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">กรอกรหัสผ่าน <code>ADMIN_SECRET</code> ที่ตั้งไว้บน Vercel</p>
+      <form id="adminLoginForm" style="display:flex;flex-direction:column;gap:10px;">
+        <input type="password" id="adminKeyInput" placeholder="รหัสผ่าน Admin" required>
+        <button type="submit" class="btn-primary">เข้าดูข้อมูล</button>
+        <span id="loginError" style="font-size:0.82rem;color:var(--crimson);"></span>
+      </form>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="adminDash" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+        <div>
+          <h1 style="font-size:1.35rem;color:var(--navy);">ภาพรวม Traffic &amp; ยอดสนับสนุน</h1>
+          <span id="storageModeBadge" class="badge-full">กำลังตรวจสอบ...</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="refreshAdminBtn" class="btn-secondary">รีเฟรช</button>
+          <button type="button" id="logoutAdminBtn" class="btn-secondary">ออกจากระบบ</button>
+        </div>
+      </div>
+
+      <div class="admin-grid">
+        <div class="stat-card">
+          <div class="stat-label">เข้าชมหน้าเว็บ</div>
+          <div class="stat-val" id="stPageViews">0</div>
+          <div class="stat-sub" id="stPageViewsDay">วันนี้: 0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">สแกนหาตั๋วว่าง</div>
+          <div class="stat-val" id="stSearches">0</div>
+          <div class="stat-sub" id="stSearchesDay">วันนี้: 0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">ดูตารางเดินรถ / แผนที่</div>
+          <div class="stat-val" id="stOther">0</div>
+          <div class="stat-sub" id="stOtherDay">วันนี้: 0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">เปิด QR สนับสนุน</div>
+          <div class="stat-val" id="stQrViews">0</div>
+          <div class="stat-sub" id="stQrIntent">ยอดที่กดสร้าง QR: ฿0</div>
+        </div>
+        <div class="stat-card" style="border-color:var(--emerald-border);background:var(--emerald-bg);">
+          <div class="stat-label">ยอดสนับสนุนที่บันทึกจริง</div>
+          <div class="stat-val" style="color:var(--emerald);" id="stTipsTotal">฿0</div>
+          <div class="stat-sub">จากรายการที่ยืนยันเข้าบัญชี</div>
+        </div>
+      </div>
+
+      <div class="admin-cols">
+        <div class="api-card">
+          <div class="api-card-head">
+            <h2>บันทึกยอดเงินเข้าจริง (PTtectStudio)</h2>
+          </div>
+          <form id="tipForm" class="tip-form">
+            <input type="number" id="tipAmountInput" min="1" step="0.01" placeholder="บาท" required>
+            <input type="text" id="tipNoteInput" placeholder="หมายเหตุ เช่น โอนเข้า BBL">
+            <button type="submit" class="btn-primary">บันทึก</button>
+          </form>
+          <div id="tipsLedger" class="ledger-list"></div>
+        </div>
+
+        <div class="api-card">
+          <div class="api-card-head">
+            <h2>เส้นทางยอดนิยม (Top Routes)</h2>
+          </div>
+          <div id="topRoutesList" class="ledger-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const KEY_STORAGE = "srt_admin_key";
+    function getKey() { return sessionStorage.getItem(KEY_STORAGE) || ""; }
+
+    async function loadAdminStats() {
+      const key = getKey();
+      if (!key) return;
+      const res = await fetch("/api/admin/stats", { headers: { "X-Admin-Key": key } });
+      if (res.status === 401) {
+        sessionStorage.removeItem(KEY_STORAGE);
+        document.getElementById("adminDash").classList.add("hidden");
+        document.getElementById("loginBox").classList.remove("hidden");
+        document.getElementById("loginError").textContent = "รหัสผ่านไม่ถูกต้อง";
+        return;
+      }
+      const d = await res.json();
+      document.getElementById("loginBox").classList.add("hidden");
+      document.getElementById("adminDash").classList.remove("hidden");
+
+      const badge = document.getElementById("storageModeBadge");
+      if (d.persistent) {
+        badge.className = "badge-avail";
+        badge.textContent = "🟢 Persistent Storage (Upstash Redis)";
+      } else {
+        badge.className = "zone-badge zone-warn";
+        badge.textContent = "🟡 In-Memory (แนะนำต่อ Upstash Redis บน Vercel เพื่อเก็บสถิติถาวร)";
+      }
+
+      const t = d.totals || {};
+      const day = d.daily || {};
+      document.getElementById("stPageViews").textContent = (t.page_views || 0).toLocaleString();
+      document.getElementById("stPageViewsDay").textContent = `วันนี้ (${d.today}): ${(day.page_views || 0).toLocaleString()}`;
+      document.getElementById("stSearches").textContent = (t.availability_searches || 0).toLocaleString();
+      document.getElementById("stSearchesDay").textContent = `วันนี้: ${(day.availability_searches || 0).toLocaleString()}`;
+      document.getElementById("stOther").textContent = ((t.timetable_views || 0) + (t.tracking_views || 0)).toLocaleString();
+      document.getElementById("stOtherDay").textContent = `ตาราง ${t.timetable_views || 0} • แผนที่ ${t.tracking_views || 0}`;
+      document.getElementById("stQrViews").textContent = (t.tip_qr_views || 0).toLocaleString();
+      document.getElementById("stQrIntent").textContent = `ยอดที่กดสร้าง QR: ฿${(t.tip_qr_intent_thb || 0).toLocaleString()}`;
+      document.getElementById("stTipsTotal").textContent = `฿${(d.tipsTotalThb || 0).toLocaleString()}`;
+
+      const tipsEl = document.getElementById("tipsLedger");
+      const tips = d.tips || [];
+      tipsEl.innerHTML = tips.length
+        ? tips.map(x => `<div class="ledger-row"><span><strong>+฿${Number(x.amount).toLocaleString()}</strong> ${x.note ? `• ${x.note}` : ""}</span><small>${x.recordedAt}</small></div>`).join("")
+        : `<div class="ledger-row"><span>ยังไม่มีรายการบันทึก</span></div>`;
+
+      const routesEl = document.getElementById("topRoutesList");
+      const routes = d.topRoutes || [];
+      routesEl.innerHTML = routes.length
+        ? routes.map(r => `<div class="ledger-row"><span>สถานี ${r.route}</span><strong>${r.count} ครั้ง</strong></div>`).join("")
+        : `<div class="ledger-row"><span>ยังไม่มีข้อมูลการค้นหา</span></div>`;
+    }
+
+    document.getElementById("adminLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      sessionStorage.setItem(KEY_STORAGE, document.getElementById("adminKeyInput").value.trim());
+      document.getElementById("loginError").textContent = "";
+      loadAdminStats();
+    });
+
+    document.getElementById("tipForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const amount = Number(document.getElementById("tipAmountInput").value);
+      const note = document.getElementById("tipNoteInput").value.trim();
+      const res = await fetch("/api/admin/tips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
+        body: JSON.stringify({ amount, note }),
+      });
+      if (res.ok) {
+        document.getElementById("tipAmountInput").value = "";
+        document.getElementById("tipNoteInput").value = "";
+        loadAdminStats();
+      }
+    });
+
+    document.getElementById("refreshAdminBtn").addEventListener("click", loadAdminStats);
+    document.getElementById("logoutAdminBtn").addEventListener("click", () => {
+      sessionStorage.removeItem(KEY_STORAGE);
+      location.reload();
+    });
+
+    if (getKey()) loadAdminStats();
+  </script>
+</body>
+</html>
