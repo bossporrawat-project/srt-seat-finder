@@ -119,12 +119,13 @@
 
   <script>
     const KEY_STORAGE = "srt_admin_key";
+    const BASE_PATH = window.location.pathname.replace(/\/$/, "");
     function getKey() { return sessionStorage.getItem(KEY_STORAGE) || ""; }
 
     async function loadAdminStats() {
       const key = getKey();
       if (!key) return;
-      const res = await fetch("/api/admin/stats", { headers: { "X-Admin-Key": key } });
+      const res = await fetch(`${BASE_PATH}/stats`, { headers: { "X-Admin-Key": key } });
       if (res.status === 401) {
         sessionStorage.removeItem(KEY_STORAGE);
         document.getElementById("adminDash").classList.add("hidden");
@@ -181,7 +182,7 @@
       e.preventDefault();
       const amount = Number(document.getElementById("tipAmountInput").value);
       const note = document.getElementById("tipNoteInput").value.trim();
-      const res = await fetch("/api/admin/tips", {
+      const res = await fetch(`${BASE_PATH}/tips`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Key": getKey() },
         body: JSON.stringify({ amount, note }),

@@ -37,6 +37,7 @@ TTS_CACHE_TTL_SEC = int(os.getenv("TTS_CACHE_TTL_SEC", "60"))
 UPSTASH_URL = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
 UPSTASH_TOKEN = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
 ADMIN_SECRET = os.getenv("ADMIN_SECRET", "ptadmin2026").strip()
+ADMIN_PATH = "/" + os.getenv("ADMIN_PATH", "_pt_ops_8f4k2").strip().lstrip("/")
 DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
 DONATE_MERCHANT_QR = os.getenv(
     "DONATE_MERCHANT_QR",
@@ -565,17 +566,17 @@ async def index() -> FileResponse:
     return FileResponse(str(STATIC_DIR / "index.html"))
 
 
-@app.get("/admin", include_in_schema=False)
+@app.get(ADMIN_PATH, include_in_schema=False)
 async def admin_page() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "admin.html"))
+    return FileResponse(str(APP_DIR / "private_admin.html"))
 
 
-@app.get("/api/admin/stats", include_in_schema=False)
+@app.get(f"{ADMIN_PATH}/stats", include_in_schema=False)
 async def api_admin_stats(_: None = Depends(verify_admin)) -> Dict[str, Any]:
     return _stats_snapshot()
 
 
-@app.post("/api/admin/tips", include_in_schema=False)
+@app.post(f"{ADMIN_PATH}/tips", include_in_schema=False)
 async def api_admin_add_tip(
     body: TipRecordBody,
     _: None = Depends(verify_admin),
