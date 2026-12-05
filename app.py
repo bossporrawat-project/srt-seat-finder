@@ -31,8 +31,10 @@ SAAS_API_KEYS = {
 }
 RATE_LIMIT_PER_MIN = int(os.getenv("SAAS_RATE_LIMIT_PER_MIN", "60"))
 GLOBAL_RATE_LIMIT_PER_MIN = int(os.getenv("GLOBAL_RATE_LIMIT_PER_MIN", "120"))
-SRT_CACHE_TTL_SEC = int(os.getenv("SRT_CACHE_TTL_SEC", "180"))
+SRT_CACHE_TTL_SEC = int(os.getenv("SRT_CACHE_TTL_SEC", "300"))
 TTS_CACHE_TTL_SEC = int(os.getenv("TTS_CACHE_TTL_SEC", "60"))
+UPSTASH_URL = os.getenv("UPSTASH_REDIS_REST_URL", "").strip().rstrip("/")
+UPSTASH_TOKEN = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
 DONATE_PROMPTPAY_ID = os.getenv("DONATE_PROMPTPAY_ID", "").strip()
 DONATE_MERCHANT_QR = os.getenv(
     "DONATE_MERCHANT_QR",
@@ -102,18 +104,49 @@ def _cache_get(key: str, ttl: int) -> Optional[Any]:
             return entry["data"]
         if entry:
             _ttl_cache.pop(key, None)
+
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        try:
+            req = urllib.request.Request(
+                f"{UPSTASH_URL}/get/{urllib.parse.quote(key, safe='')}",
+                headers={"Authorization": f"Bearer {UPSTASH_TOKEN}"},
+            )
+            with urllib.request.urlopen(req, timeout=2) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+                raw_val = body.get("result")
+                if raw_val:
+                    parsed = json.loads(raw_val)
+                    with _cache_lock:
+                        _ttl_cache[key] = {"data": parsed, "ts": now}
+                    return parsed
+        except Exception:
+            pass
     return None
 
 
-def _cache_set(key: str, data: Any) -> None:
+def _cache_set(key: str, data: Any, ttl: int = SRT_CACHE_TTL_SEC) -> None:
     now = time.time()
     with _cache_lock:
         if len(_ttl_cache) > 500:
-            # Prune oldest entries to keep memory bounded
             oldest = sorted(_ttl_cache.items(), key=lambda kv: kv[1]["ts"])[:100]
             for k, _ in oldest:
                 _ttl_cache.pop(k, None)
         _ttl_cache[key] = {"data": data, "ts": now}
+
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        try:
+            payload = json.dumps(["SETEX", key, ttl, json.dumps(data, ensure_ascii=False)]).encode("utf-8")
+            req = urllib.request.Request(
+                UPSTASH_URL,
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {UPSTASH_TOKEN}",
+                    "Content-Type": "application/json",
+                },
+            )
+            urllib.request.urlopen(req, timeout=2).read()
+        except Exception:
+            pass
 
 
 def verify_saas_access(

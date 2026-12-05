@@ -445,7 +445,7 @@ async function startScan(e) {
   }
 
   try {
-    const concurrency = 2;
+    const concurrency = 1;
     for (let i = 0; i < chunks.length; i += concurrency) {
       const batch = chunks.slice(i, i + concurrency);
       await Promise.all(batch.map((c) => runChunk(c)));
