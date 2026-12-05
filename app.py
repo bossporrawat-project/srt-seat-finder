@@ -177,10 +177,19 @@ _stats_lock = threading.Lock()
 _mem_counters: Dict[str, int] = defaultdict(int)
 _mem_routes: Dict[str, int] = defaultdict(int)
 _mem_tips: List[Dict[str, Any]] = []
+_mem_search_logs: List[Dict[str, Any]] = []
 
 
 def _bkk_today() -> str:
     return (datetime.utcnow() + timedelta(hours=7)).strftime("%Y-%m-%d")
+
+
+def _station_label(station_id: str) -> str:
+    data = _stations_cache.get("data") or []
+    for st in data:
+        if str(st.get("id", "")) == str(station_id):
+            return st.get("nameTh") or str(station_id)
+    return str(station_id)
 
 
 def _upstash_cmd(cmd: List[Any]) -> Optional[Any]:
@@ -219,6 +228,42 @@ def _stats_track_route(origin_id: str, dest_id: str) -> None:
         _upstash_cmd(["ZINCRBY", "srt:routes", 1, rk])
 
 
+def _stats_log_search(
+    source: str,
+    origin_id: str,
+    dest_id: str,
+    start_date: str,
+    end_date: str,
+    coach_class: str = "all",
+    seat_type: str = "all",
+    air_type: str = "all",
+    min_seats: int = 1,
+    train_filter: str = "",
+) -> None:
+    entry = {
+        "searchedAt": (datetime.utcnow() + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S"),
+        "source": source,
+        "originId": str(origin_id),
+        "destId": str(dest_id),
+        "originName": _station_label(origin_id),
+        "destName": _station_label(dest_id),
+        "startDate": start_date,
+        "endDate": end_date,
+        "coachClass": coach_class,
+        "seatType": seat_type,
+        "airType": air_type,
+        "minSeats": int(min_seats),
+        "trainFilter": (train_filter or "").strip()[:50],
+    }
+    with _stats_lock:
+        _mem_search_logs.insert(0, entry)
+        if len(_mem_search_logs) > 500:
+            _mem_search_logs.pop()
+    if UPSTASH_URL and UPSTASH_TOKEN:
+        _upstash_cmd(["LPUSH", "srt:search_logs", json.dumps(entry, ensure_ascii=False)])
+        _upstash_cmd(["LTRIM", "srt:search_logs", 0, 499])
+
+
 def _tip_add(amount: float, note: str = "") -> Dict[str, Any]:
     entry = {
         "amount": round(float(amount), 2),
@@ -251,6 +296,7 @@ def _stats_snapshot() -> Dict[str, Any]:
     top_routes: List[Dict[str, Any]] = []
     tips: List[Dict[str, Any]] = []
     tips_total = 0.0
+    recent_searches: List[Dict[str, Any]] = []
 
     if redis_active:
         keys = [f"srt:stat:{m}" for m in metrics] + [f"srt:stat:daily:{today}:{m}" for m in metrics]
@@ -266,6 +312,8 @@ def _stats_snapshot() -> Dict[str, Any]:
         tips = [json.loads(x) for x in raw_tips]
         raw_total = _upstash_cmd(["GET", "srt:tips_total"])
         tips_total = float(raw_total or 0.0)
+        raw_searches = _upstash_cmd(["LRANGE", "srt:search_logs", 0, 99]) or []
+        recent_searches = [json.loads(x) for x in raw_searches]
     else:
         with _stats_lock:
             for m in metrics:
@@ -277,6 +325,7 @@ def _stats_snapshot() -> Dict[str, Any]:
             ]
             tips = list(_mem_tips[:50])
             tips_total = round(sum(t["amount"] for t in _mem_tips), 2)
+            recent_searches = list(_mem_search_logs[:100])
 
     return {
         "persistent": redis_active,
@@ -286,6 +335,7 @@ def _stats_snapshot() -> Dict[str, Any]:
         "topRoutes": top_routes,
         "tipsTotalThb": round(tips_total, 2),
         "tips": tips,
+        "recentSearches": recent_searches,
     }
 
 
@@ -1057,6 +1107,18 @@ async def api_v1_availability(
 
     _stats_incr("availability_searches")
     _stats_track_route(origin_id, dest_id)
+    _stats_log_search(
+        "api",
+        origin_id,
+        dest_id,
+        start_date,
+        end_date,
+        coach_class,
+        seat_type,
+        air_type,
+        min_seats,
+        train_filter,
+    )
 
     if dt_end < dt_start:
         dt_end = dt_start
@@ -1135,18 +1197,36 @@ async def get_stations() -> Dict[str, Any]:
 
 @app.get("/api/search-stream", include_in_schema=False)
 async def search_stream(
-    origin_id: str = Query(...),
-    dest_id: str = Query(...),
+    origin_id: str = Query(..., pattern=r"^\d{1,10}$"),
+    dest_id: str = Query(..., pattern=r"^\d{1,10}$"),
     start_date: str = Query(..., description="YYYY-MM-DD"),
     end_date: str = Query(..., description="YYYY-MM-DD"),
-    coach_class: str = Query("all"),
-    seat_type: str = Query("all"),
-    air_type: str = Query("all"),
+    coach_class: str = Query("all", pattern=r"^(all|1|2|3)$"),
+    seat_type: str = Query("all", pattern=r"^(all|1|2)$"),
+    air_type: str = Query("all", pattern=r"^(all|1|2)$"),
     min_seats: int = Query(1, ge=1, le=20),
-    train_filter: str = Query(""),
+    train_filter: str = Query("", max_length=50),
 ) -> StreamingResponse:
-    dt_start = datetime.strptime(start_date, "%Y-%m-%d").date()
-    dt_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    try:
+        dt_start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        dt_end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.")
+
+    _stats_incr("availability_searches")
+    _stats_track_route(origin_id, dest_id)
+    _stats_log_search(
+        "web",
+        origin_id,
+        dest_id,
+        start_date,
+        end_date,
+        coach_class,
+        seat_type,
+        air_type,
+        min_seats,
+        train_filter,
+    )
     if dt_end < dt_start:
         dt_end = dt_start
     if (dt_end - dt_start).days > 44:
