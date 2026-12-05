@@ -81,6 +81,17 @@ _rate_buckets: Dict[str, List[float]] = defaultdict(list)
 _global_rate_bucket: List[float] = []
 _rate_lock = threading.Lock()
 _executor = ThreadPoolExecutor(max_workers=4)
+_coach_executor = ThreadPoolExecutor(max_workers=8)
+_session_lock = threading.Lock()
+_shared_cj = http.cookiejar.CookieJar()
+_shared_opener = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(_shared_cj)
+)
+_shared_opener.addheaders = [
+    ("User-Agent", APP_USER_AGENT),
+    ("Accept-Language", "th-TH,th;q=0.9,en;q=0.8"),
+]
+_shared_session_ts: float = 0.0
 
 
 def _cache_get(key: str, ttl: int) -> Optional[Any]:
@@ -163,23 +174,19 @@ def verify_saas_access(
 class SRTClient:
     """Thread-safe lightweight HTTP client for SRT D-Ticket public endpoints."""
 
-    def __init__(self) -> None:
-        self.cj = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(self.cj)
-        )
-        self.opener.addheaders = [
-            ("User-Agent", APP_USER_AGENT),
-            ("Accept-Language", "th-TH,th;q=0.9,en;q=0.8"),
-        ]
-        self._initialized = False
-
     def ensure_session(self) -> None:
-        if not self._initialized:
+        global _shared_session_ts
+        now = time.time()
+        if (now - _shared_session_ts) < 1200 and len(_shared_cj) > 0:
+            return
+        with _session_lock:
+            now = time.time()
+            if (now - _shared_session_ts) < 1200 and len(_shared_cj) > 0:
+                return
             req = urllib.request.Request(f"{BASE_URL}/home/Home")
-            with self.opener.open(req, timeout=15) as resp:
+            with _shared_opener.open(req, timeout=15) as resp:
                 resp.read()
-            self._initialized = True
+            _shared_session_ts = time.time()
 
     def post_form(self, path: str, params: Dict[str, str]) -> Dict[str, Any]:
         self.ensure_session()
@@ -193,7 +200,7 @@ class SRTClient:
                 "Referer": f"{BASE_URL}/booking/booking",
             },
         )
-        with self.opener.open(req, timeout=15) as resp:
+        with _shared_opener.open(req, timeout=15) as resp:
             raw = resp.read().decode("utf-8")
         return json.loads(raw)
 
@@ -275,9 +282,7 @@ def scan_single_date_sync(
         t.strip().lower() for t in train_filter.split(",") if t.strip()
     ]
 
-    trains_out = []
-    matched_trains = 0
-
+    filtered_trips = []
     for t in trips:
         train_no = str(t.get("trainNo", ""))
         train_type_th = t.get("trainTypeNameTh", "")
@@ -287,25 +292,38 @@ def scan_single_date_sync(
             )
             if not any(tok in haystack for tok in train_filter_tokens):
                 continue
+        filtered_trips.append(t)
 
+    def _fetch_coaches_for_trip(t: Dict[str, Any]) -> List[Dict[str, Any]]:
         trip_id_str = str(t["tripId"])
         coach_cache_key = f"coach:{trip_id_str}:{origin_id}:{dest_id}"
         coaches = _cache_get(coach_cache_key, SRT_CACHE_TTL_SEC)
-        if coaches is None:
-            try:
-                coach_res = client.post_form(
-                    "booking/booking/getTrainCoach",
-                    {
-                        "tripId": trip_id_str,
-                        "provinceStartId": origin_id,
-                        "provinceEndId": dest_id,
-                    },
-                )
-                coaches = (coach_res.get("data") or {}).get("results") or []
-                if coach_res.get("errorCode") == "S_SUCCESS":
-                    _cache_set(coach_cache_key, coaches)
-            except Exception:
-                coaches = []
+        if coaches is not None:
+            return coaches
+        try:
+            coach_res = client.post_form(
+                "booking/booking/getTrainCoach",
+                {
+                    "tripId": trip_id_str,
+                    "provinceStartId": origin_id,
+                    "provinceEndId": dest_id,
+                },
+            )
+            coaches = (coach_res.get("data") or {}).get("results") or []
+            if coach_res.get("errorCode") == "S_SUCCESS":
+                _cache_set(coach_cache_key, coaches)
+            return coaches
+        except Exception:
+            return []
+
+    coaches_list = list(_coach_executor.map(_fetch_coaches_for_trip, filtered_trips))
+
+    trains_out = []
+    matched_trains = 0
+
+    for t, coaches in zip(filtered_trips, coaches_list):
+        train_no = str(t.get("trainNo", ""))
+        train_type_th = t.get("trainTypeNameTh", "")
 
         matched_coaches = []
         for c in coaches:

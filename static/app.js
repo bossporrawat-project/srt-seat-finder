@@ -404,44 +404,51 @@ async function startScan(e) {
   const minSeats = document.getElementById("minSeats").value;
   const trainFilter = document.getElementById("trainFilter").value.trim();
 
-  // Scan in 4-day chunks so every request finishes fast on Serverless (Vercel)
-  const chunkSize = 4;
+  // Scan in 3-day chunks with 2 concurrent requests so 14 days finishes in ~3-4s
+  const chunkSize = 3;
+  const chunks = [];
+  for (let i = 0; i < ymdList.length; i += chunkSize) {
+    chunks.push(ymdList.slice(i, i + chunkSize));
+  }
+  const dateOrder = new Map(dmyList.map((d, idx) => [d, idx]));
   let completed = 0;
 
+  async function runChunk(chunk) {
+    const params = new URLSearchParams({
+      origin_id: originId,
+      dest_id: destId,
+      start_date: chunk[0],
+      end_date: chunk[chunk.length - 1],
+      coach_class: coachClass,
+      seat_type: seatType,
+      air_type: airType,
+      min_seats: minSeats,
+      train_filter: trainFilter,
+    });
+    const resp = await fetch(`/api/v1/availability?${params.toString()}`, {
+      signal: scanAbortController.signal,
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    for (const dayRes of data.days || []) {
+      dayResultsData.push(dayRes);
+      updateDatePill(dayRes);
+      completed += 1;
+    }
+    dayResultsData.sort((a, b) => (dateOrder.get(a.date) ?? 0) - (dateOrder.get(b.date) ?? 0));
+    renderAllDayCards();
+    const pct = Math.round((completed / total) * 100);
+    document.getElementById("progressBar").style.width = `${pct}%`;
+    const availDays = dayResultsData.filter((d) => d.matchedCount > 0).length;
+    document.getElementById("progressText").textContent =
+      `กำลังตรวจวันที่ ${completed}/${total} • พบ ${availDays} วันที่มีที่นั่งว่าง`;
+  }
+
   try {
-    for (let i = 0; i < ymdList.length; i += chunkSize) {
-      const chunk = ymdList.slice(i, i + chunkSize);
-      const params = new URLSearchParams({
-        origin_id: originId,
-        dest_id: destId,
-        start_date: chunk[0],
-        end_date: chunk[chunk.length - 1],
-        coach_class: coachClass,
-        seat_type: seatType,
-        air_type: airType,
-        min_seats: minSeats,
-        train_filter: trainFilter,
-      });
-
-      const resp = await fetch(`/api/v1/availability?${params.toString()}`, {
-        signal: scanAbortController.signal,
-      });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
-      const data = await resp.json();
-      for (const dayRes of data.days || []) {
-        dayResultsData.push(dayRes);
-        updateDatePill(dayRes);
-        completed += 1;
-      }
-      renderAllDayCards();
-
-      const pct = Math.round((completed / total) * 100);
-      document.getElementById("progressBar").style.width = `${pct}%`;
-      const availDays = dayResultsData.filter((d) => d.matchedCount > 0).length;
-      document.getElementById("progressText").textContent =
-        `กำลังตรวจวันที่ ${completed}/${total} • พบ ${availDays} วันที่มีที่นั่งว่าง`;
+    const concurrency = 2;
+    for (let i = 0; i < chunks.length; i += concurrency) {
+      const batch = chunks.slice(i, i + concurrency);
+      await Promise.all(batch.map((c) => runChunk(c)));
     }
 
     const availDays = dayResultsData.filter((d) => d.matchedCount > 0).length;
