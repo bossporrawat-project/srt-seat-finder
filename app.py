@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 BASE_URL = "https://dticket.railway.co.th/DTicketPublicWeb"
-APP_USER_AGENT = "SRT-Seat-Finder/1.0 (+https://github.com/bossporrawat-project/srt-seat-finder)"
+APP_USER_AGENT = "SRT-Seat-Finder/1.0 (PTtectStudio)"
 APP_DIR = Path(__file__).parent
 STATIC_DIR = APP_DIR / "static"
 
@@ -42,13 +42,13 @@ DONATE_MERCHANT_QR = os.getenv(
 ).strip()
 DONATE_NAME = os.getenv("DONATE_NAME", "PTtectStudio").strip()
 DONATE_BMC_URL = os.getenv("DONATE_BMC_URL", "").strip()
-SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 bossporrawat-project • สงวนลิขสิทธิ์").strip()
+SITE_CREDIT = os.getenv("SITE_CREDIT", "© 2026 PTtectStudio • สงวนลิขสิทธิ์").strip()
 
 app = FastAPI(
     title="SRT Seat Finder API",
     description=(
         "**Non-Commercial Public API** สำหรับการศึกษาและใช้งานส่วนตัวเท่านั้น "
-        "ห้ามนำไปใช้ในเชิงพาณิชย์โดยไม่ได้รับอนุญาตจากผู้พัฒนา (bossporrawat-project)\n\n"
+        "ห้ามนำไปใช้ในเชิงพาณิชย์โดยไม่ได้รับอนุญาตจากผู้พัฒนา (PTtectStudio)\n\n"
         "**PDPA Notice:** ระบบมีการจัดเก็บ IP Address และ `X-API-Key` ชั่วคราวในหน่วยความจำ (Memory) "
         "และ Log เพื่อควบคุม Rate Limit และความปลอดภัยของระบบเท่านั้น\n\n"
         "*โปรเจกต์อิสระ ไม่ใช่ระบบอย่างเป็นทางการของการรถไฟแห่งประเทศไทย (รฟท.)*"
@@ -71,7 +71,7 @@ app.add_middleware(
 @app.middleware("http")
 async def add_credit_header(request: Request, call_next):
     resp = await call_next(request)
-    resp.headers["X-Powered-By"] = "SRT Seat Finder by bossporrawat-project"
+    resp.headers["X-Powered-By"] = "SRT Seat Finder by PTtectStudio"
     return resp
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
