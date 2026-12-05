@@ -1,8 +1,10 @@
 import asyncio
+import hmac
 import http.cookiejar
 import io
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -72,9 +74,28 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_credit_header(request: Request, call_next):
+async def security_headers_middleware(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Powered-By"] = "SRT Seat Finder by PTtectStudio"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if not request.url.path.startswith(("/docs", "/redoc")):
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com; "
+            "connect-src 'self'; "
+            "form-action 'self' https://dticket.railway.co.th; "
+            "frame-ancestors 'none'"
+        )
+    if request.url.path.startswith(ADMIN_PATH):
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
     return resp
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -268,6 +289,13 @@ def _stats_snapshot() -> Dict[str, Any]:
     }
 
 
+def _get_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "anonymous"
+
+
 def verify_saas_access(
     request: Request,
     response: Response,
@@ -277,7 +305,11 @@ def verify_saas_access(
     """Optional API Key authentication + per-client and global rate limiting for /api/v1/*."""
     key = x_api_key or api_key or ""
     if SAAS_REQUIRE_KEY:
-        if not key or (SAAS_API_KEYS and key not in SAAS_API_KEYS):
+        valid = bool(key) and (
+            not SAAS_API_KEYS
+            or any(hmac.compare_digest(key, k) for k in SAAS_API_KEYS)
+        )
+        if not valid:
             raise HTTPException(
                 status_code=401,
                 detail={
@@ -286,7 +318,7 @@ def verify_saas_access(
                 },
             )
 
-    client_id = key or (request.client.host if request.client else "anonymous")
+    client_id = key or _get_client_ip(request)
     now = time.time()
     window_start = now - 60.0
 
@@ -555,9 +587,32 @@ class TipRecordBody(BaseModel):
     note: str = ""
 
 
-def verify_admin(x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key")) -> None:
-    if not x_admin_key or x_admin_key != ADMIN_SECRET:
+_admin_failures: Dict[str, List[float]] = defaultdict(list)
+_admin_lock = threading.Lock()
+
+
+def verify_admin(
+    request: Request,
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+) -> None:
+    ip = _get_client_ip(request)
+    now = time.time()
+    with _admin_lock:
+        fails = [t for t in _admin_failures[ip] if t > now - 900]
+        _admin_failures[ip] = fails
+        if len(fails) >= 5:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed login attempts. Locked for 15 minutes.",
+            )
+
+    if not x_admin_key or not hmac.compare_digest(x_admin_key, ADMIN_SECRET):
+        with _admin_lock:
+            _admin_failures[ip].append(now)
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+    with _admin_lock:
+        _admin_failures.pop(ip, None)
 
 
 @app.get("/", include_in_schema=False)
@@ -913,8 +968,8 @@ def fetch_trips_fast_sync(origin_id: str, dest_id: str, date_dmy: str) -> List[D
 
 @app.get("/api/v1/tracking/trains", tags=["Tracking"])
 async def api_v1_tracking_trains(
-    origin_id: str = Query(...),
-    dest_id: str = Query(...),
+    origin_id: str = Query(..., pattern=r"^\d{1,10}$"),
+    dest_id: str = Query(..., pattern=r"^\d{1,10}$"),
     date: str = Query(..., description="YYYY-MM-DD"),
     _: str = Depends(verify_saas_access),
 ) -> Dict[str, Any]:
@@ -931,8 +986,8 @@ async def api_v1_tracking_trains(
 
 @app.get("/api/v1/stations", tags=["Stations"])
 async def api_v1_stations(
-    q: Optional[str] = Query(default=None, description="ค้นหาชื่อสถานี (ไทย/อังกฤษ) หรือรหัส"),
-    line_id: Optional[str] = Query(default=None, description="กรองสาย (1=เหนือ, 2=อีสาน, 3=ตะวันออก, 4=ใต้)"),
+    q: Optional[str] = Query(default=None, max_length=60, description="ค้นหาชื่อสถานี (ไทย/อังกฤษ) หรือรหัส"),
+    line_id: Optional[str] = Query(default=None, pattern=r"^[1-4]$", description="กรองสาย (1=เหนือ, 2=อีสาน, 3=ตะวันออก, 4=ใต้)"),
     _: str = Depends(verify_saas_access),
 ) -> Dict[str, Any]:
     loop = asyncio.get_running_loop()
@@ -954,8 +1009,8 @@ async def api_v1_stations(
 
 @app.get("/api/v1/trains", tags=["Availability"])
 async def api_v1_trains(
-    origin_id: str = Query(..., description="รหัสสถานีต้นทาง (stationId)"),
-    dest_id: str = Query(..., description="รหัสสถานีปลายทาง (stationId)"),
+    origin_id: str = Query(..., pattern=r"^\d{1,10}$", description="รหัสสถานีต้นทาง (stationId)"),
+    dest_id: str = Query(..., pattern=r"^\d{1,10}$", description="รหัสสถานีปลายทาง (stationId)"),
     date: str = Query(..., description="วันที่เดินทาง YYYY-MM-DD"),
     _: str = Depends(verify_saas_access),
 ) -> Dict[str, Any]:
@@ -983,15 +1038,15 @@ async def api_v1_trains(
 
 @app.get("/api/v1/availability", tags=["Availability"])
 async def api_v1_availability(
-    origin_id: str = Query(..., description="รหัสสถานีต้นทาง (stationId เช่น 1679 = กรุงเทพอภิวัฒน์)"),
-    dest_id: str = Query(..., description="รหัสสถานีปลายทาง (stationId เช่น 74 = เชียงใหม่)"),
+    origin_id: str = Query(..., pattern=r"^\d{1,10}$", description="รหัสสถานีต้นทาง (stationId เช่น 1679 = กรุงเทพอภิวัฒน์)"),
+    dest_id: str = Query(..., pattern=r"^\d{1,10}$", description="รหัสสถานีปลายทาง (stationId เช่น 74 = เชียงใหม่)"),
     start_date: str = Query(..., description="วันเริ่มต้น YYYY-MM-DD"),
     end_date: str = Query(..., description="วันสิ้นสุด YYYY-MM-DD (สูงสุด 7 วันต่อ 1 request)"),
-    coach_class: str = Query("all", description="ชั้นโดยสาร: all, 1, 2, 3"),
-    seat_type: str = Query("all", description="ประเภท: all, 1 (นอน), 2 (นั่ง)"),
-    air_type: str = Query("all", description="ปรับอากาศ: all, 1 (แอร์), 2 (พัดลม)"),
+    coach_class: str = Query("all", pattern=r"^(all|1|2|3)$", description="ชั้นโดยสาร: all, 1, 2, 3"),
+    seat_type: str = Query("all", pattern=r"^(all|1|2)$", description="ประเภท: all, 1 (นอน), 2 (นั่ง)"),
+    air_type: str = Query("all", pattern=r"^(all|1|2)$", description="ปรับอากาศ: all, 1 (แอร์), 2 (พัดลม)"),
     min_seats: int = Query(1, ge=1, le=20, description="จำนวนที่นั่งว่างขั้นต่ำ"),
-    train_filter: str = Query("", description="กรองเลขขบวนหรือประเภท เช่น 9, 13, CNR"),
+    train_filter: str = Query("", max_length=50, description="กรองเลขขบวนหรือประเภท เช่น 9, 13, CNR"),
     _: str = Depends(verify_saas_access),
 ) -> Dict[str, Any]:
     try:
